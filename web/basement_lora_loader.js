@@ -1,6 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { normalizeEntries, mergeEntries, parseLoraText, fetchLibrary, fetchPreview, fetchFolders } from './basement_lora_state.js';
 import { preserveNodeSize } from './node_size.js';
+import { loraNameTooltip } from './lora_name_tooltip.js';
 
 const NODE = 'BasementLoraLoader';
 const GRID_MIN_WIDTH = 420;
@@ -22,6 +23,7 @@ export function addBasementLoras(node, { onRender, prepareEntries, isDuplicate =
   preserveNodeSize(node);
   const root = document.createElement('div');
   root.className = 'basement-lora-rack';
+  const nameTooltip = loraNameTooltip(root);
   const tools = document.createElement('div');
   tools.className = 'basement-lora-tools';
   const count = document.createElement('span');
@@ -184,7 +186,7 @@ export function addBasementLoras(node, { onRender, prepareEntries, isDuplicate =
               message.textContent = `Added: ${name}`;
             }
           });
-          item.title = name;
+          item.dataset.loraName = name;
           item.setAttribute('aria-label', name);
           item.disabled = scope.value === 'library' && existing;
           const image = document.createElement('div');
@@ -281,6 +283,7 @@ export function addBasementLoras(node, { onRender, prepareEntries, isDuplicate =
 
   function render() {
     if (removed) return;
+    nameTooltip.hide();
     const names = new Set(entries.map(entry => entry.name));
     for (const name of previews.keys()) if (!names.has(name)) previews.delete(name);
     count.textContent = `${entries.filter(entry => entry.active).length} / ${entries.length} on`;
@@ -379,6 +382,7 @@ export function addBasementLoras(node, { onRender, prepareEntries, isDuplicate =
   }
   widget.onRemove = () => {
     removed = true;
+    nameTooltip.remove();
     clearTimeout(searchTimer);
     window.removeEventListener('wheel', scrollRack, { capture: true });
     previews.clear();

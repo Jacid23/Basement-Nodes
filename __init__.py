@@ -21,15 +21,15 @@ from .py.model_quantization import model_quantization
 
 from .py.diffusion_loader import DiffusionThumbnailLoaderMultiGPU
 from .py.diffusion_clip_vae_loader import BasementLoader
-from .py.model_picker import BasementModelPicker
 from .py.lora_loader import BasementLoraLoader, BasementLoraDealer
 from .py.live_preview import BasementLivePreview
+from .py.reference import BasementReference
+from .py.box_references import BasementKrea2BoxReferences
+from .py.visual_selectors import BasementCameraLighting, BasementLocation, BasementSceneLoader, register_routes as _register_visual_routes
+from .py.scene_cards import register_routes as _register_card_routes
 from .py.image_metadata import BasementImageMetadata
 from .py.basementui_save import BasementUISave, BasementUIMetaViewer
-from .py.basementui_resave import BasementUIResaveLibrary
-from .py.basementui_compare import BasementUICompareSheet, BasementUIConditioningPreset, BasementUISamplerControl
-from .py.story_loader import BasementStoryLoader, register_routes as _register_story_routes
-from .py.scene_prompts import BasementScenePreset, BasementActionBatcher, BasementSceneComposer, register_routes as _register_scene_routes
+from .py.basementui_compare import BasementUICompareSheet, BasementUISamplerControl
 
 logger = logging.getLogger(__name__)
 
@@ -39,37 +39,31 @@ NODE_CLASS_MAPPINGS = {
     "BasementLoraLoader": BasementLoraLoader,
     "BasementLoraDealer": BasementLoraDealer,
     "BasementLivePreview": BasementLivePreview,
-    "BasementImageMetadata": BasementImageMetadata,
-    "BasementModelPicker": BasementModelPicker,
+    "BasementReference": BasementReference,
+    "BasementKrea2BoxReferences": BasementKrea2BoxReferences,
+    "BasementSceneLoader": BasementSceneLoader,
+    "BasementCameraLighting": BasementCameraLighting,
+    "BasementLocation": BasementLocation,
     "BasementUISave": BasementUISave,
     "BasementUIMetaViewer": BasementUIMetaViewer,
-    "BasementUIResaveLibrary": BasementUIResaveLibrary,
     "BasementUICompareSheet": BasementUICompareSheet,
-    "BasementUIConditioningPreset": BasementUIConditioningPreset,
     "BasementUISamplerControl": BasementUISamplerControl,
-    "BasementStoryLoader": BasementStoryLoader,
-    "BasementScenePreset": BasementScenePreset,
-    "BasementActionBatcher": BasementActionBatcher,
-    "BasementSceneComposer": BasementSceneComposer,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "DiffusionThumbnailLoaderMultiGPU": "Diffusion Model Loader (Thumbnails + GPU)",
+    "DiffusionThumbnailLoaderMultiGPU": "Basement Diffusion Loader (Thumbnails + GPU)",
     "BasementLoader": "Basement Loader",
     "BasementLoraLoader": "Basement LoRA Loader",
     "BasementLoraDealer": "Basement Lora Dealer",
     "BasementLivePreview": "Basement Live Preview",
-    "BasementImageMetadata": "Basement Image Metadata",
-    "BasementModelPicker": "Basement Model Picker",
-    "BasementUISave": "Save for BasementUI",
+    "BasementReference": "Basement Reference Image",
+    "BasementKrea2BoxReferences": "Basement Krea 2 Box References",
+    "BasementSceneLoader": "Basement Scene Loader",
+    "BasementCameraLighting": "Basement Camera & Lighting",
+    "BasementLocation": "Basement Location",
+    "BasementUISave": "Basement Image Saver",
     "BasementUIMetaViewer": "BasementUI Metadata Viewer",
-    "BasementUIResaveLibrary": "BasementUI Re-save Library",
     "BasementUICompareSheet": "BasementUI Compare Sheet",
-    "BasementUIConditioningPreset": "BasementUI Conditioning Preset",
     "BasementUISamplerControl": "BasementUI Sampler Control",
-    "BasementStoryLoader": "Basement Story Loader",
-    "BasementScenePreset": "Basement Scene Preset",
-    "BasementActionBatcher": "Basement Action Batcher",
-    "BasementSceneComposer": "Basement Scene Composer",
 }
 WEB_DIRECTORY = "./web"
 
@@ -192,7 +186,44 @@ def _register_routes():
 
 
 _register_routes()
-_register_story_routes()
-_register_scene_routes()
+_register_visual_routes()
+_register_card_routes()
+
+# ComfyUI loads deprecated IDs from old graphs but hides them from normal search.
+_legacy = os.environ.get("BASEMENT_LEGACY_NODES")
+if _legacy != "0":
+    from .py.model_picker import BasementModelPicker
+    from .py.basementui_resave import BasementUIResaveLibrary
+    from .py.story_loader import BasementStoryLoader, register_routes as _register_story_routes
+    from .py.scene_prompts import BasementScenePreset, BasementActionBatcher, BasementSceneComposer, register_routes as _register_scene_routes
+    from .py.basementui_compare import BasementUIConditioningPreset
+
+    _legacy_nodes = {
+        "BasementImageMetadata": BasementImageMetadata,
+        "BasementModelPicker": BasementModelPicker,
+        "BasementUIResaveLibrary": BasementUIResaveLibrary,
+        "BasementUIConditioningPreset": BasementUIConditioningPreset,
+        "BasementStoryLoader": BasementStoryLoader,
+        "BasementScenePreset": BasementScenePreset,
+        "BasementActionBatcher": BasementActionBatcher,
+        "BasementSceneComposer": BasementSceneComposer,
+    }
+    # The three V3 scene nodes declare deprecation in their schemas instead.
+    for _cls in (BasementImageMetadata, BasementModelPicker, BasementUIResaveLibrary,
+                 BasementUIConditioningPreset, BasementStoryLoader):
+        _cls.DEPRECATED = _legacy != "1"
+    NODE_CLASS_MAPPINGS.update(_legacy_nodes)
+    NODE_DISPLAY_NAME_MAPPINGS.update({
+        "BasementImageMetadata": "Basement Image Metadata",
+        "BasementModelPicker": "Basement Model Picker",
+        "BasementUIResaveLibrary": "BasementUI Re-save Library",
+        "BasementUIConditioningPreset": "BasementUI Conditioning Preset",
+        "BasementStoryLoader": "Basement Story Loader",
+        "BasementScenePreset": "Basement Scene Preset",
+        "BasementActionBatcher": "Basement Action Batcher",
+        "BasementSceneComposer": "Basement Scene Composer",
+    })
+    _register_story_routes()
+    _register_scene_routes()
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

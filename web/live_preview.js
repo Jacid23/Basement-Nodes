@@ -1,6 +1,7 @@
 import { app } from '../../scripts/app.js';
 import { api } from '../../scripts/api.js';
 import { preserveNodeSize } from './node_size.js';
+import { createIdEditor } from './basement_id_editor.js';
 
 const NODE = 'BasementLivePreview';
 const views = new Set();
@@ -25,6 +26,75 @@ export function samplerSources(graph, prefix = [], ancestors = new Set(), labels
     }
   }
   return result;
+}
+
+let tabSequence = 0;
+
+function previewTabs(node, root, preview) {
+  const prefix = `basement-live-${++tabSequence}`;
+  const bar = document.createElement('div');
+  bar.className = 'basement-live-preview-tabs';
+  bar.setAttribute('role', 'tablist');
+  bar.setAttribute('aria-label', 'Live Preview');
+  const ids = document.createElement('div');
+  ids.className = 'basement-live-preview-ids';
+  ids.dataset.captureWheel = 'true';
+  const panels = [preview, ids];
+  const tabs = ['Denoise', 'Node IDs'].map((label, index) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.id = `${prefix}-tab-${index}`;
+    tab.setAttribute('role', 'tab');
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 20 20');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(icon.namespaceURI, 'path');
+    path.setAttribute('d', index === 0
+      ? 'M2 10h3l2-6 4 12 2-6h5'
+      : 'M8 3 5 17M15 3l-3 14M3 7h14M2 13h14');
+    icon.append(path);
+    tab.append(icon, label);
+    const panel = panels[index];
+    panel.id = `${prefix}-panel-${index}`;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tab.id);
+    tab.setAttribute('aria-controls', panel.id);
+    tab.onclick = () => select(index);
+    bar.append(tab);
+    return tab;
+  });
+  root.append(bar, ...panels);
+
+  let editor;
+  function select(index) {
+    for (const [i, tab] of tabs.entries()) {
+      tab.tabIndex = i === index ? 0 : -1;
+      tab.setAttribute('aria-selected', String(i === index));
+      panels[i].hidden = i !== index;
+    }
+    if (index === 1 && !editor) {
+      editor = createIdEditor(() => !!node.graph && node.graph === app.rootGraph);
+      ids.append(editor.element);
+      editor.mount();
+    }
+  }
+  bar.onkeydown = event => {
+    const current = tabs.indexOf(event.target);
+    if (current < 0 || event.altKey || event.metaKey || event.ctrlKey) return;
+    const next = { ArrowLeft: (current + tabs.length - 1) % tabs.length,
+      ArrowRight: (current + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (typeof next !== 'number') return;
+    event.preventDefault();
+    select(next);
+    tabs[next].focus({ preventScroll: true });
+  };
+  select(0);
+  return () => {
+    bar.onkeydown = null;
+    for (const tab of tabs) tab.onclick = null;
+    editor?.unmount();
+    editor = undefined;
+  };
 }
 
 export function attachLivePreview(node) {
@@ -63,7 +133,10 @@ export function attachLivePreview(node) {
   progress.max = 1;
   progress.value = 0;
   footer.append(status, progress);
-  root.append(tools, stage, footer);
+  const preview = document.createElement('div');
+  preview.className = 'basement-live-preview-denoise';
+  preview.append(tools, stage, footer);
+  const disposeTabs = previewTabs(node, root, preview);
   const widget = node.addDOMWidget('live_preview', 'div', root, {
     serialize: false, hideInPanel: true, getMinHeight: () => 220,
   });
@@ -211,12 +284,13 @@ export function attachLivePreview(node) {
     node.graph?.change();
   };
   clear.onclick = () => { clearImage(); status.textContent = 'Cleared'; };
-  for (const type of ['pointerdown', 'keydown', 'wheel']) root.addEventListener(type, event => event.stopPropagation());
+  for (const type of ['pointerdown', 'mousedown', 'keydown', 'keyup', 'wheel', 'dblclick']) root.addEventListener(type, event => event.stopPropagation());
   const configure = node.onConfigure;
   node.onConfigure = function () { const result = configure?.apply(this, arguments); refreshSources(); return result; };
   const view = { refreshSources };
   views.add(view);
   widget.onRemove = () => {
+    disposeTabs();
     for (const [type, listener] of Object.entries(listeners)) api.removeEventListener(type, listener);
     clearImage();
     views.delete(view);

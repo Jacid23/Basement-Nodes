@@ -33,5 +33,5 @@ interface Window {
 }
 
 declare module '*scripts/api.js' {
-  export const api: {storeUserData(path: string, data: unknown, options: object): Promise<Response>}
+  export const api: {apiURL(path: string): string; fetchApi(path: string, options?: RequestInit): Promise<Response>; storeUserData(path: string, data: unknown, options: object): Promise<Response>}
 }

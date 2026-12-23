@@ -9,3 +9,5 @@ node_modules/
 .DS_Store
 Thumbs.db
 presets/scenes/
+visual_catalog.local.json
+visual_thumbnails.local/

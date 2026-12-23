@@ -43,6 +43,76 @@ describe('Basement Live Preview', () => {
   });
   afterEach(() => { for (const widget of widgets) widget.onRemove(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
+  it('mounts the editor once, preserves its draft and keeps denoising during edits', async () => {
+    const snapshot = { id:'test', nodes:[
+      {id:1,type:'KSampler',title:'First'},
+      {id:9,type:'BasementLivePreview',title:'Live',properties:{basementPreviewSampler:'1'}},
+    ] };
+    graph.serialize = vi.fn(() => snapshot);
+    graph.events = new EventTarget();
+    const unlisten = vi.spyOn(graph.events, 'removeEventListener');
+    const { root, widget, image } = create('1');
+    const [denoise, ids] = root.querySelectorAll('[role=tab]');
+    const [preview, editorPanel] = root.querySelectorAll('[role=tabpanel]');
+    expect([denoise.textContent,ids.textContent]).toEqual(['Denoise','Node IDs']);
+    expect(root.querySelector('[data-basement-ids]')).toBeNull();
+    expect(graph.serialize).not.toHaveBeenCalled();
+    expect(denoise.getAttribute('aria-controls')).toBe(preview.id);
+    expect(editorPanel.getAttribute('aria-labelledby')).toBe(ids.id);
+    expect(denoise.tabIndex).toBe(0);
+    expect(ids.tabIndex).toBe(-1);
+    const key = (tab,key) => tab.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+    key(denoise,'ArrowRight');
+    expect(document.activeElement).toBe(ids);
+    expect(ids.getAttribute('aria-selected')).toBe('true');
+    expect(preview.hidden).toBe(true);
+    const shadow = editorPanel.querySelector('[data-basement-ids]').shadowRoot;
+    await vi.waitFor(() => expect(shadow.querySelector('.number')).not.toBeNull());
+    const input = shadow.querySelector('[aria-label="New ID for First #1"]');
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(input,'87');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    await vi.waitFor(() => expect(shadow.querySelector('footer .primary').disabled).toBe(false));
+    emit('progress',{node:'1',value:4,max:10});
+    emit('b_preview_with_metadata',{blob:new Blob(['live']),displayNodeId:'1'});
+    flush();
+    key(ids,'Home');
+    expect(document.activeElement).toBe(denoise);
+    expect(editorPanel.hidden).toBe(true);
+    expect(preview.hidden).toBe(false);
+    expect(image.src).toBe('blob:preview-1');
+    expect(preview.querySelector('progress').value).toBe(4);
+    key(denoise,'End');
+    expect(shadow.querySelector('.number')).toBe(input);
+    expect(input.value).toBe('87');
+    expect(snapshot.nodes[0].id).toBe(1);
+    expect(graph.change).not.toHaveBeenCalled();
+    key(ids,'ArrowLeft');
+    expect(document.activeElement).toBe(denoise);
+    ids.click();
+    expect(shadow.querySelector('.number')).toBe(input);
+    unlisten.mockClear();
+    widget.onRemove();
+    widgets = [];
+    expect(unlisten).toHaveBeenCalledTimes(3);
+    expect(shadow.querySelector('.number')).toBeNull();
+    expect(revoked).toHaveBeenCalledWith('blob:preview-1');
+  });
+
+  it('isolates multiple tab panels and refuses editing outside the main graph', async () => {
+    graph.serialize = vi.fn();
+    const first = create();
+    const other = create();
+    first.node.graph = {rootGraph: graph};
+    const ids = first.root.querySelectorAll('[role=tab]')[1];
+    ids.click();
+    const shadow = first.root.querySelector('[data-basement-ids]').shadowRoot;
+    await vi.waitFor(() => expect(shadow.querySelector('[role=alert]')?.textContent).toMatch(/main workflow/));
+    expect(graph.serialize).not.toHaveBeenCalled();
+    expect(other.root.querySelector('[data-basement-ids]')).toBeNull();
+    const elements = [...document.querySelectorAll('[role=tab],[role=tabpanel]')];
+    expect(new Set(elements.map(el=>el.id)).size).toBe(elements.length);
+  });
+
   it('finds sampler instance paths in subgraphs without confusing repeated local IDs', () => {
     const child = { _nodes: [sampler(79, 'Detail')] };
     graph._nodes.push({ id: 146, title: 'Left', subgraph: child }, { id: 200, title: 'Right', subgraph: child });

@@ -27,9 +27,12 @@ function notify(detail) {
   else alert(`Story Loader: ${detail}`);
 }
 
+let installed = false;
 app.registerExtension({
   name: 'Basement.StoryLoader',
-  setup() {
+  beforeRegisterNodeDef(_nodeType, nodeData) {
+    if (nodeData.name !== NODE || installed) return;
+    installed = true;
     const queuePrompt = app.queuePrompt.bind(app);
     app.queuePrompt = async (number, batchCount = 1, options) => {
       const loader = activeLoader(app.graph);

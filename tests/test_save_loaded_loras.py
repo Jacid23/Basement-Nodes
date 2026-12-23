@@ -37,6 +37,12 @@ class SaveLoadedLorasTests(unittest.TestCase):
         self.assertIs(node.VALIDATE_INPUTS('Uncategorized', '.', {'images': 'IMAGE', 'loaded_loras': 'STRING'}), True)
         self.assertIn('expects STRING', node.VALIDATE_INPUTS('Uncategorized', '.', {'images': 'IMAGE', 'loaded_loras': 'MODEL'}))
 
+    def test_switch_image_validation(self):
+        node = self.module.BasementUISave
+        self.assertIs(node.VALIDATE_INPUTS('Uncategorized', '.', {'images': 'COMFY_MATCHTYPE_V3'}), True)
+        with self.assertRaisesRegex(ValueError, "IMAGE batch"):
+            node().save(images={"samples": "invalid"})
+
     def test_saver_accepts_either_source_and_rejects_bad_connections(self):
         node = self.module.BasementUISave
         with patch.object(self.module, '_startup_categories', return_value=['Uncategorized']):

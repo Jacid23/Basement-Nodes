@@ -6,7 +6,8 @@ from .device_utils import device_list, cuda_device_guard
 
 
 class DiffusionThumbnailLoaderMultiGPU:
-    NAME = "Diffusion Model Loader (Thumbnails + GPU)"
+    NAME = "Basement Diffusion Loader (Thumbnails + GPU)"
+    SEARCH_ALIASES = ["Diffusion Model Loader (Thumbnails + GPU)"]
     CATEGORY = "Basement/Loaders"
 
     @classmethod

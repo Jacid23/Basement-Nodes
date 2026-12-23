@@ -157,6 +157,7 @@ class BasementScenePreset(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="BasementScenePreset", display_name="Basement Scene Preset", category="Basement/Scene",
+            is_deprecated=os.environ.get("BASEMENT_LEGACY_NODES") != "1",
             description="Pick or save a character, location, camera shot, or lighting. The description, thumbnail and optional LoRA travel together.",
             inputs=[io.Combo.Input("kind", options=["character", "location", "shot", "lighting"]),
                     io.String.Input("preset_name", default="New character"),
@@ -176,6 +177,7 @@ class BasementActionBatcher(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="BasementActionBatcher", display_name="Basement Action Batcher", category="Basement/Scene",
+            is_deprecated=os.environ.get("BASEMENT_LEGACY_NODES") != "1",
             description="Use one for each character. Blank entries are skipped. For multi-line actions, separate entries with a line containing ---.",
             inputs=[io.Combo.Input("separator", options=["one per line", "--- between prompts"]),
                     io.String.Input("actions", default="", multiline=True)],
@@ -190,6 +192,7 @@ class BasementSceneComposer(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="BasementSceneComposer", display_name="Basement Scene Composer", category="Basement/Scene",
+            is_deprecated=os.environ.get("BASEMENT_LEGACY_NODES") != "1",
             is_output_node=True,
             description="Shot → location → character A → action A → middle → character B → action B. Connect lora_stack to a Basement LoRA Loader fed by the base MODEL, and prompt to your text encoder. Keep latent batch size 1.",
             inputs=[io.Combo.Input("pairing", options=["matching rows", "all combinations"]),

@@ -22,6 +22,17 @@ it('updates unlinked loader, sampler and LoRA widgets with callbacks and separat
     expect(loras.widgets[0].callback).toHaveBeenCalled();
 });
 
+it('passes old values and widget objects to ComfyUI widget-change hooks', async () => {
+    const seed = sampler.widgets.find(widget => widget.name === 'seed');
+    sampler.onWidgetChanged = vi.fn((name, value, oldValue, changedWidget) => {
+        expect(changedWidget.options).toBeDefined();
+        expect(changedWidget.name).toBe(name);
+        expect(changedWidget.value).toBe(value);
+    });
+    await applyMetadata(viewer, item);
+    expect(sampler.onWidgetChanged).toHaveBeenCalledWith('seed', 0, 42, seed);
+});
+
 it('prefers exact paths and refuses ambiguous filenames and stems', () => {
     expect(matchModel('b/art.safetensors', ['a/art.safetensors', 'b/art.safetensors'])).toBe('b/art.safetensors');
     expect(matchModel('art', ['a/art.safetensors', 'b/art.safetensors'])).toBeUndefined();

@@ -13,7 +13,19 @@ it('fills a connected prompt widget immediately and notifies its owner', () => {
     fillMetadataInputs(node, { fields: { prompt: 'a cat' } });
     expect(widget.value).toBe('a cat');
     expect(widget.callback).toHaveBeenCalledWith('a cat');
-    expect(target.onWidgetChanged).toHaveBeenCalledWith('value', 'a cat');
+    expect(target.onWidgetChanged).toHaveBeenCalledWith('value', 'a cat', 'old', widget);
+});
+
+it('supplies the widget to ComfyUI error tracking during workflow connection restoration', () => {
+    const { node, widget, target } = setup('seed', 'INT', 123, { min: 0, max: 1000 });
+    target.onWidgetChanged = vi.fn((name, value, oldValue, changedWidget) => {
+        const limits = { min: changedWidget.options.min, max: changedWidget.options.max };
+        expect(limits).toEqual({ min: 0, max: 1000 });
+        expect(changedWidget.value).toBe(value);
+        expect(oldValue).toBe(123);
+    });
+    expect(() => fillMetadataInputs(node, { fields: { seed: '42' } })).not.toThrow();
+    expect(target.onWidgetChanged).toHaveBeenCalledWith('value', 42, 123, widget);
 });
 
 it('converts numeric strings and preserves zero', () => {

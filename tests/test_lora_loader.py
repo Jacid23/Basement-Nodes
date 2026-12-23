@@ -38,8 +38,14 @@ class BasementLoraLoaderTests(unittest.TestCase):
 
     def test_missing_manager_reports_actionable_error(self):
         self.nodes.NODE_CLASS_MAPPINGS.clear()
+        node = self.module.BasementLoraLoader()
+        for empty in ([], {"__value__": []}):
+            self.assertIs(node.VALIDATE_INPUTS(empty), True)
+            self.assertEqual(node.load_loras('model', empty, 'clip', loaded_loras='earlier'), ('model', 'clip', '', 'earlier'))
         with self.assertRaisesRegex(RuntimeError, 'installed and enabled'):
-            self.module.BasementLoraLoader().load_loras('model', [])
+            node.load_loras('model', [{'name': 'needed'}])
+        with self.assertRaisesRegex(RuntimeError, 'installed and enabled'):
+            node.load_loras('model', [], lora_stack=[('path', 1, 0)])
 
     def test_dealer_schema_and_loading_preserve_group_order_and_duplicate_applications(self):
         dealer = self.module.BasementLoraDealer

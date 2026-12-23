@@ -248,14 +248,15 @@ function presetControls(node) {
 
 app.registerExtension({
   name: 'Basement.ScenePrompts',
-  setup() {
-    const link = element('link');
-    link.rel = 'stylesheet';
-    link.href = new URL('./scene_prompts.css', import.meta.url).href;
-    document.head.append(link);
-  },
   async beforeRegisterNodeDef(nodeType, nodeData) {
     if (!['BasementScenePreset', 'BasementActionBatcher', 'BasementSceneComposer'].includes(nodeData.name)) return;
+    if (!document.querySelector('link[data-basement-scenes]')) {
+      const link = element('link');
+      link.dataset.basementScenes = '';
+      link.rel = 'stylesheet';
+      link.href = new URL('./scene_prompts.css', import.meta.url).href;
+      document.head.append(link);
+    }
     const created = nodeType.prototype.onNodeCreated;
     nodeType.prototype.onNodeCreated = function (...args) {
       const result = created?.apply(this, args);

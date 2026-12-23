@@ -5,7 +5,7 @@ import { fillMetadataInputs } from "./meta_outputs.js";
 import { addMetadataControls, attachViewerImage } from './metadata_controls.js';
 
 /*
- * Save for BasementUI + BasementUI Metadata Viewer (front end)
+ * Basement Image Saver + BasementUI Metadata Viewer (front end)
  * - folder fields (BASEMENT_FOLDER) with an inline folder-explorer icon (/basementui/browse)
  * - the category list re-read from save_folder (/basementui/categories)
  * - the viewer's read-only fields, filled when the node runs

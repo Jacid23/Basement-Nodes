@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 
 export default {
+  esbuild: { jsx: 'automatic' },
   root: fileURLToPath(new URL('..', import.meta.url)),
   resolve: { alias: {
     '../../scripts/app.js': fileURLToPath(new URL('./comfy_app_stub.js', import.meta.url)),

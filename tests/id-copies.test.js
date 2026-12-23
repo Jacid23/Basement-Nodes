@@ -41,6 +41,19 @@ describe('create a new copy only', () => {
     backup.mockReset()
     host = editorHost(()=>true)
   })
+  it('keeps Live Preview in the copy and updates its sampler without touching the original or backup', async () => {
+    graph.nodes[0].type = 'KSampler'
+    graph.nodes.push({id:7,type:'BasementLivePreview',properties:{basementPreviewSampler:'1'}})
+    graph.nodes.push({id:8,type:'BasementLivePreview',properties:{basementPreviewSampler:''}})
+    const before=structuredClone(graph)
+    await host.create(host.read().stamp,{'original:1':'42'},'workflow','New IDs')
+    const copy=api.storeUserData.mock.calls[0][1]
+    expect(copy.nodes.map(n=>n.id)).toEqual([42,7,8])
+    expect(copy.nodes[1]).toEqual({id:7,type:'BasementLivePreview',properties:{basementPreviewSampler:'42'}})
+    expect(copy.nodes[2].properties.basementPreviewSampler).toBe('')
+    expect(backup.mock.calls[0][0].graph.nodes[1].properties.basementPreviewSampler).toBe('1')
+    expect(graph).toEqual(before)
+  })
   it('takes a clean backup and never overwrites a workflow', async () => {
     await host.create(host.read().stamp,{'original:1':'31'},'workflow','New name')
     const [path,doc,opts] = api.storeUserData.mock.calls[0]

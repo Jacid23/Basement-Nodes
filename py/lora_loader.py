@@ -38,9 +38,14 @@ class BasementLoraLoader:
 
     @classmethod
     def VALIDATE_INPUTS(cls, loras=None):
+        if loras == [] or loras == {"__value__": []}:
+            return True
         return lora_manager_loader().VALIDATE_INPUTS(loras=loras)
 
     def load_loras(self, model, loras, clip=None, lora_stack=None, loaded_loras=""):
+        if (not lora_stack and (loras == [] or loras == {"__value__": []})
+                and "Lora Loader (LoraManager)" not in nodes.NODE_CLASS_MAPPINGS):
+            return model, clip, "", loaded_loras or ""
         model, clip, trigger_words, current_loras = lora_manager_loader()().load_loras(
             model, "", loras, clip=clip, lora_stack=lora_stack
         )

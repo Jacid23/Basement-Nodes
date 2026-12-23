@@ -94,9 +94,10 @@ export async function applyMetadata(node, item, isCurrent = () => true) {
     node.graph?.beforeChange?.();
     try {
         for (const { target, widget, value } of changes) {
+            const oldValue = widget.value;
             widget.value = value;
             widget.callback?.(value);
-            target.onWidgetChanged?.(widget.name, value);
+            target.onWidgetChanged?.(widget.name, value, oldValue, widget);
             target.setDirtyCanvas?.(true, true);
         }
     } finally { node.graph?.afterChange?.(); }

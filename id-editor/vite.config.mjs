@@ -6,6 +6,7 @@ const notices = ['react', 'react-dom', 'scheduler', 'lucide-react'].map(name => 
 }).join('\n\n')
 
 export default defineConfig({
+  esbuild: { jsx: 'automatic' },
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   build: {
     target: 'es2022',
@@ -13,10 +14,11 @@ export default defineConfig({
     outDir: 'web',
     rollupOptions: {
       input: 'id-editor/register.tsx',
+      preserveEntrySignatures: 'strict',
       external: ['../../scripts/app.js', '../../scripts/api.js'],
       output: {
         entryFileNames: 'basement_id_editor.js',
-        banner: '/*! Built from id-editor with npm run build:ids\n' + notices + '\n*/',
+        banner: '/*! Built from id-editor and selectors with npm run build:ids\n' + notices + '\n*/',
       }
     },
   },

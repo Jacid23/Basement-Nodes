@@ -91,3 +91,24 @@ describe('Basement model picker in both node renderers', () => {
     preview.onRemove();
   });
 });
+
+describe('Combined Basement Loader compatibility', () => {
+  it('repairs the old empty preview widget and keeps edited presets intact', () => {
+    const { node } = modelNode();
+    const preset = { name: 'preset', value: 'detail' };
+    node.widgets.push(preset);
+    node.comfyClass = 'BasementLoader';
+    node.computeSize = () => [300, 620];
+    node.setSize = vi.fn();
+    node.setDirtyCanvas = vi.fn();
+    extension.current.nodeCreated(node);
+    preset.value = '';
+    node.onConfigure({ size: [510, 440], widgets_values: Array(9).fill('') });
+    expect(preset.value).toBe('detail');
+    preset.value = 'uniform';
+    node.onConfigure({ size: [510, 710], widgets_values: Array(14).fill('') });
+    expect(preset.value).toBe('uniform');
+    node.onRemoved();
+    node.widgets.at(-1).onRemove();
+  });
+});

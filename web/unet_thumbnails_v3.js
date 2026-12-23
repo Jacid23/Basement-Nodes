@@ -280,8 +280,26 @@ function openBrowser(node, widget) {
     setTimeout(() => search.focus(), 30);
 }
 
+function configureCombinedLoader(node) {
+    const preset = node.widgets.find(widget => widget.name === 'preset');
+    if (!preset) return;
+    const initial = preset.value;
+    const configure = node.onConfigure;
+    node.onConfigure = function (info) {
+        // Old graphs serialized an empty thumbnail in the new preset's position.
+        const legacy = Array.isArray(info.widgets_values) && info.widgets_values.length <= 9;
+        if (legacy && !preset.value) preset.value = initial;
+        if (legacy && info.size) {
+            const height = Math.max(info.size[1], this.computeSize()[1]);
+            info = { ...info, size: [info.size[0], height] };
+        }
+        return configure.call(this, info);
+    };
+}
+
 export function attachPicker(node, widget) {
     preserveNodeSize(node);
+    if ((node.comfyClass || node.type) === 'BasementLoader') configureCombinedLoader(node);
     ensureStyles();
 
     const root = document.createElement("div");

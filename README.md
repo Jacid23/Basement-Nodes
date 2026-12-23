@@ -1,14 +1,12 @@
 # Basement Nodes
 
-**18 nodes for ComfyUI** · [Node list](#included-nodes) · [Install](#install) · [ID editor](#basement-node-id-editor) · [Scene prompts](SCENE_PROMPTS.md)
+**12 nodes for ComfyUI** · [Node list](#included-nodes) · [Install](#install) · [Loader wiring](#basement-loader) · [ID editor](#basement-node-id-editor)
 
-**New in 1.1.0** — [Basement Node ID Editor](#basement-node-id-editor) lets you change IDs manually, check the affected connections, and save a separate editable workflow or API JSON file. The original stays open.
-
-**Using a model other than Krea 2?** Leave **BasementUI Conditioning Preset** out of your workflow and leave the **preset** output on **BasementUI Sampler Control** disconnected. The rest of the pack has no Krea 2 requirement. Choose loaders, encoders, VAEs and LoRAs that match your model.
+**Using a model other than Krea 2?** Leave `preset` disconnected on **Basement Loader** and **BasementUI Sampler Control**. Skip **Basement Krea 2 Box References**. Choose encoders, VAEs and LoRAs that match your model.
 
 ## Install
 
-Search for **Basement Nodes** by **jacid23** in ComfyUI-Manager or open the [Comfy Registry listing](https://registry.comfy.org/nodes/basement-nodes). For a manual install, run these commands from the directory containing `ComfyUI` with ComfyUI's Python environment active.
+Search for **Basement Nodes** by **jacid23** in ComfyUI Manager. For a Git install, run the following commands with ComfyUI’s Python environment active.
 
 ```sh
 cd ComfyUI/custom_nodes
@@ -21,28 +19,51 @@ Restart ComfyUI and refresh the browser. Keep **one active copy**. Older install
 
 ComfyUI supplies PyTorch, NumPy, Pillow, safetensors and aiohttp. The pack adds `piexif`. Node.js is only needed to rebuild the frontend. ComfyUI-MultiGPU is optional.
 
+### Older workflows
+
+The eight retired nodes from v1.1.0 remain registered for existing workflows and API prompts. ComfyUI marks Model Picker, Re-save Library, Image Metadata, Story Loader, Scene Preset, Action Batcher, Scene Composer and Conditioning Preset as deprecated. The old Node ID Editor still opens in saved workflows. Use **Live Preview → Node IDs** for new ones.
+
+Set `BASEMENT_LEGACY_NODES=1` before launch to show the eight retired nodes in search, or `BASEMENT_LEGACY_NODES=0` to disable them and their story and preset routes. Leave the variable unset for the default compatibility mode. Keep a copy of your old `presets/scenes` folder when changing installations.
+
 ## Included nodes
 
-ComfyUI registers 17 Python nodes and one browser-only editor. Use the display names to search the canvas. The identifiers under the names are the `class_type` values in an API export, except for the editor, which runs entirely in the browser.
+Use the display names to search the canvas. The identifiers below them are the `class_type` values in an API export. The [Node IDs tab](#basement-node-id-editor) in Live Preview runs entirely in the browser.
+
+### Prompt and references
+
+| Node | What it does | Model and requirements |
+| --- | --- | --- |
+| Basement Scene Loader<br>`BasementSceneLoader` | Pick framing, camera angle, composition, lighting and scene in one node. Outputs a combined prompt plus camera, lighting and location text. | Any text prompt. Uses a folder of self-contained PNG cards. |
+| Basement Reference Image<br>`BasementReference` | Accepts an image upload. A slot may stay empty on a disabled lazy branch. | Any image workflow. Select an image before enabling the branch. |
+| Basement Krea 2 Box References<br>`BasementKrea2BoxReferences` | Guides two regions early in sampling using the two VAE-encoded references, fitted in drawing order. | **Krea 2 stills only.** Requires the correct 16-channel VAE, two boxes from KJNodes and the canvas dimensions. Guides appearance and placement. Likeness can vary. |
+
+Wire your scene and action text into **Basement Scene Loader**. Connect its first output to the text encoder. Click a row to browse. Each pick takes effect immediately. The power button pauses a selection and remembers it. Clear removes it from the current prompt. With every field off the incoming prompt passes through unchanged. Existing workflows with Basement Camera & Lighting or Basement Location still load.
+
+### Scene library
+
+The library starts empty. Open **Browse library → Add card**, choose an image, enter a name, group and prompt, and save. The first card creates `ComfyUI/Basement/Prompt Library` outside the node package. Use the `BASEMENT_VISUAL_ROOT` environment variable to point to a different absolute folder. Each PNG stores its preview and a UTF-8 iTXt entry named `BasementPrompt` containing version 1, field, label, group and text. No sidecar files are needed.
+
+- **Add card** takes a picture, name and description. **Import PNG card** reads an existing card. Both make a copy inside the library.
+- **Archive** moves a selected PNG into `.archive` under the library. Use **Undo archive** immediately, or move the PNG back later and click **Refresh**. Clear affects just the workflow.
+- You can also copy cards into subfolders and refresh. Names must be unique within each field. Metadata determines the category and group. Editing or re-exporting a PNG in another app can strip its metadata.
+- Workflows keep the text for selected and paused cards in case the file disappears. Clear private choices before sharing a workflow or an image that embeds it. An available card takes priority over the saved text. The thumbnail requires the original card.
+- Add, archive and restore are local to this computer. Open ComfyUI through `localhost` or `127.0.0.1` to manage cards. People who can access this ComfyUI server can view the library and prompt text.
 
 ### Workflow and sampling
 
 | Node | What it does | Model and requirements |
 | --- | --- | --- |
-| [Basement Node ID Editor](#basement-node-id-editor)<br>`BasementNodeIDEditor` | Edit IDs, swap numbers and preview affected links, including subgraphs. | Browser only. No model, wiring or queue run. Omitted from API exports. |
-| [Basement Live Preview](#basement-live-preview)<br>`BasementLivePreview` | Follow an active or selected sampler and show its progress. | Any sampler that sends ComfyUI live previews. Enable previews first. |
+| [Basement Live Preview](#basement-live-preview)<br>`BasementLivePreview` | Follow the active sampler or select one. Use **Node IDs** to edit IDs on a copy. | Any sampler that sends ComfyUI live previews. Enable previews first. |
 | BasementUI Sampler Control<br>`BasementUISamplerControl` | Share seed, steps, CFG, scheduler and other settings across samplers. | General KSampler and KSampler Advanced controls. Only the `preset` output targets **Krea 2**. |
-| BasementUI Conditioning Preset<br>`BasementUIConditioningPreset` | Select a conditioning preset for one or more branches. | **Krea 2 only.** Connect to `ConditioningKrea2Rebalance`, such as [Krea 2 Conditioning Control](https://github.com/huwhitememes/comfyui-krea2-conditioning). The selector alone does not change conditioning. |
 
 ### Models and LoRAs
 
 | Node | What it does | Model and requirements |
 | --- | --- | --- |
-| Basement Loader<br>`BasementLoader` | Load a diffusion model, a text encoder and a VAE with separate device choices. | Uses ComfyUI's standalone loaders. Choose a matching encoder type and VAE. Workflows requiring multiple text encoders need an appropriate separate loader. |
-| Diffusion Model Loader (Thumbnails + GPU)<br>`DiffusionThumbnailLoaderMultiGPU` | Pick a diffusion model by thumbnail and output `MODEL`. | Standalone diffusion weights supported by ComfyUI. Supply text encoding and VAE decoding separately. |
-| Basement Model Picker<br>`BasementModelPicker` | Send a filename to a loader's `unet_name` or `diffusion_model_name` input. | Reads the diffusion model list without loading weights. |
+| [Basement Loader](#basement-loader)<br>`BasementLoader` | Load a diffusion model, one text encoder and a VAE with individual device choices. Set dimensions and batch size in the same node. | Uses ComfyUI’s standalone loaders. Only `preset` targets **Krea 2**. Use a separate loader for multiple text encoders. |
+| Basement Diffusion Loader (Thumbnails + GPU)<br>`DiffusionThumbnailLoaderMultiGPU` | Pick a diffusion model by thumbnail and output `MODEL`. | Standalone diffusion weights supported by ComfyUI. Supply text encoding and VAE decoding separately. |
 | [Basement LoRA Loader](#basement-lora-loader)<br>`BasementLoraLoader` | Browse, order and apply a LoRA stack with separate strengths. | Requires [ComfyUI LoRA Manager](https://github.com/willmiao/ComfyUI-Lora-Manager) and a compatible base model. CLIP is optional. |
-| [Basement Lora Dealer](#basement-lora-dealer)<br>`BasementLoraDealer` | Organize LoRAs in named groups and switch between saved setups. | Requires LoRA Manager. Match each LoRA to the base model and any text encoder it changes. |
+| [Basement Lora Dealer](#basement-lora-dealer)<br>`BasementLoraDealer` | Keep large sets of LoRA cards preloaded in named groups and switch between saved setups. | Requires LoRA Manager. Match each LoRA to the base model and any text encoder it changes. |
 
 The thumbnail picker also extends compatible model loaders. It reads previews beside model files and stores resized thumbnails in `cache/`.
 
@@ -50,26 +71,31 @@ The thumbnail picker also extends compatible model loaders. It reads previews be
 
 | Node | What it does | Model and requirements |
 | --- | --- | --- |
-| Save for BasementUI<br>`BasementUISave` | Save PNG, WebP or JPEG batches and chain copies through `meta_info`. | Direct `IMAGE` works without a model or LoRA Manager. For `LATENT`, use a matching VAE and LoRA Manager unless passing an existing recipe. |
-| Basement Image Metadata<br>`BasementImageMetadata` | Read an image and output structured metadata plus raw JSON. | No model. Optional ExifTool adds EXIF and XMP support. |
-| BasementUI Metadata Viewer<br>`BasementUIMetaViewer` | Inspect a recipe, expose individual fields and apply settings to selected nodes. | No model needed to inspect. Applying settings depends on matching local files and nodes. |
-| BasementUI Re-save Library<br>`BasementUIResaveLibrary` | Refresh metadata in existing library images and thumbnails. Starts in dry-run mode. | Specific to Prompt Organizer `G2_` WebP libraries. No model needed. Leaves PNG originals untouched. |
+| Basement Image Saver<br>`BasementUISave` | Save PNG, WebP or JPEG batches and chain copies through `meta_info`. | Direct `IMAGE` works without a model or LoRA Manager. For `LATENT`, use a matching VAE and LoRA Manager unless passing an existing recipe. |
+| [BasementUI Metadata Viewer](#basementui-metadata-viewer)<br>`BasementUIMetaViewer` | Drop an image or connect `meta_info` to inspect a recipe and apply settings to selected nodes. | No model needed to inspect. Applying settings depends on matching local files and nodes. |
 | BasementUI Compare Sheet<br>`BasementUICompareSheet` | Save the first image from each of up to six inputs and build a contact sheet by seed. | Any `IMAGE` input. Choose a writable comparison folder. |
 
-### Stories and scenes
+## Basement Loader
 
-| Node | What it does | Model and requirements |
+In **Basement → Loaders**, choose a diffusion model, a text encoder with its matching type and a VAE. Set the device for each separately. The loader adds no dependencies. Existing API calls can omit all five optional widgets. The original `MODEL`, `CLIP` and `VAE` sockets keep their positions, followed by `preset`, `width`, `height` and `batch_size`.
+
+| Optional widget | Default | What it controls |
 | --- | --- | --- |
-| Basement Story Loader<br>`BasementStoryLoader` | Read numbered Markdown shots with prompts, aspect ratios and batch sizes. | Model-independent. Put the story on the ComfyUI server. In API workflows, set `run` for each shot. |
-| Basement Scene Preset<br>`BasementScenePreset` | Save or pick a character, location, camera shot or lighting preset. | Text works with any model. Optional LoRAs must match the chosen model. |
-| Basement Action Batcher<br>`BasementActionBatcher` | Turn a character's action list into entries for Scene Composer. | Text only. No model required. |
-| Basement Scene Composer<br>`BasementSceneComposer` | Combine presets and actions into prompts and an optional `LORA_STACK`. | Model-independent prompt text. Connect a compatible LoRA loader to apply the stack. |
+| `preset` | `detail` | Krea 2 conditioning, only when wired. |
+| `aspect_ratio` | `1:1` | One of 15 named ratios matching Comfyui-utils-nodes. |
+| `size` | `1k` | `1k` uses the base dimensions. `2k` doubles both dimensions and `4k` quadruples them. |
+| `divisible_by` | `none` | `8` or `16` rounds each dimension down to a multiple of that number. |
+| `batch_size` | `1` | Number of images in the batch. |
 
-See [Scene prompts](SCENE_PROMPTS.md) and the [starter workflow](examples/scene-prompts.json). Back up saved presets in `presets/scenes/` and their thumbnails in the ComfyUI input folder separately.
+The ratios are `1:1`, `1:2`, `3:5`, `5:3`, `2:1`, `3:1`, `1:3`, `9:16`, `16:9`, `3:4`, `4:3`, `2:3`, `3:2`, `9:21` and `21:9`. For example, `16:9` at `2k` gives 2688 × 1536. Choose a ratio directly. There is no `auto` mode or `input_width` / `input_height` input.
+
+1. Connect `MODEL` to the sampler, `CLIP` to the prompt encoder and `VAE` to VAE Decode. If using LoRAs, route `MODEL` and optionally `CLIP` through a compatible LoRA loader first.
+2. Connect `width`, `height` and `batch_size` to the matching inputs on your latent node. Connect its latent output to the sampler.
+3. **Krea 2 only** — wire `preset` to the `preset` input of [Krea 2 Conditioning Control](https://github.com/huwhitememes/comfyui-krea2-conditioning) (`ConditioningKrea2Rebalance`) on the conditioning path. Selecting a preset alone has no effect. If Sampler Control already supplies the preset, leave the loader’s `preset` disconnected.
 
 ## Basement Node ID Editor
 
-Open a workflow and add **Basement → Basement Node ID Editor** on the main canvas. No wires or queue run are needed. Enter positive whole numbers in **New ID**. Leave unchanged rows blank. Enter advances one field, Shift+Enter goes back, and Escape clears the current edit. Final IDs must be unique. To swap two IDs, edit both rows before reviewing.
+Add **Basement Live Preview** on the main workflow canvas and open **Node IDs**. No wires or queue run are needed. Switch back to **Denoise** at any time. Switching tabs keeps your edits and the latest preview. Both tabs follow your ComfyUI theme. Enter positive whole numbers in **New ID**. Leave unchanged rows blank. Enter advances one field, Shift+Enter goes back, and Escape clears the current edit. Final IDs must be unique. To swap two IDs, edit both rows before reviewing.
 
 Use **Review changes** to check IDs and affected connections. Inside a subgraph, edit the local number. For example, changing the inner ID in `189:162` to `602` produces `189:602`. A shared definition affects all its instances. Clicking a node name centers the canvas on that node or its outer subgraph.
 
@@ -77,21 +103,15 @@ Use **Review changes** to check IDs and affected connections. Inside a subgraph,
 - **Export API** downloads a `.api.json` copy for external apps. Update any mappings in those apps separately.
 - The archive icon downloads the latest original saved by the editor in this browser's storage. The next save or export attempt replaces that single backup.
 
-The editor never applies IDs to the open canvas. Its copies omit the editor node. Ordinary ComfyUI Save includes the utility node and uses the original IDs. Pending edits live only in the editor until you save a copy or export. Refreshing the list discards them. Check third-party widgets that store IDs in their own custom data, since the editor preserves unrecognized fields.
+The editor leaves the open canvas unchanged. Copies keep Live Preview and update its selected sampler ID. Existing workflows with the old standalone ID editor still load, and copies omit that standalone utility. Ordinary ComfyUI Save keeps the original IDs. Pending edits live only in the editor until you save a copy or export. Refreshing the list discards them. Check third-party widgets that store IDs in their own custom data, since the editor preserves unrecognized fields.
 
-The prebuilt browser extension is included. To rebuild after modifying `id-editor/`, run `npm ci`, `npm test`, and `npm run build:ids` in the repository root.
+The prebuilt browser extension is included. To rebuild after modifying `id-editor/` or `selectors/`, run `npm ci`, `npm test`, and `npm run build:ids` in the repository root.
 
 ## Local paths
 
-Choose your own output folder on Compare Sheet; the current node default is `D:\Shared Outputs\ComfyUI\Compare\compare`. Story Loader reads numbered Markdown files from `~/Documents/Adventure` (for example `01 - Title.md`). Each shot uses this format:
+**BasementUI Compare Sheet** defaults to `D:\Shared Outputs\ComfyUI\Compare\compare`. Choose a writable folder on your ComfyUI machine.
 
-```markdown
-### 1. Opening shot
-**Aspect ratio:** 16:9 (2048 × 1152)
-> Your prompt here.
-```
-
-Personal stories, fingerprint databases and thumbnail caches stay local. `py/g2_fingerprint.py` comes from the Image Tools kit's `duplicate_fingerprint_lab.py`; preserve its fingerprint contract.
+Fingerprint databases and thumbnail caches stay local. `py/g2_fingerprint.py` comes from the Image Tools kit's `duplicate_fingerprint_lab.py`; preserve its fingerprint contract.
 
 ## Development checks
 
@@ -137,7 +157,7 @@ Manual sizing stays unchanged until you switch views again.
 - **⋯ → Presets** saves named setups in the workflow and imports/exports JSON.
   Groups, collapsed states, toggles, strengths and the grid/active view are retained.
 - Connect MODEL/CLIP normally. The combined `loaded_loras` text can go directly
-  to Save for BasementUI, or continue through another loader.
+  to Basement Image Saver, or continue through another loader.
 
 To copy an existing setup, select its Basement or LoRA Manager loader nodes,
 right-click one and choose **Copy selected LoRA loaders to Basement Lora Dealer**.
@@ -181,14 +201,14 @@ Drag the reorder handle, or use Alt + arrow keys on it. **Show list** restores
 visible filenames. Save the workflow to retain entries and the view choice.
 Restart ComfyUI once after installing this node, then refresh its browser page.
 
-The model picker sorts by name A–Z, name Z–A, folder, or detected quantization.
+The thumbnail browser sorts by name A–Z, name Z–A, folder, or detected quantization.
 Its sort choice is saved per node. Quantization sorting reads model headers with
 up to four requests at a time; unknown formats sort last.
 
 To chain loaders, connect each loader's `MODEL` (and `CLIP` when used) to the
 next loader, and its `loaded_loras` output to the next loader's `loaded_loras`
 input. The text list accumulates without applying earlier LoRAs again. Connect
-the final list to **Save for BasementUI**'s `loaded_loras` input to use it in the
+the final list to **Basement Image Saver**'s `loaded_loras` input to use it in the
 saved recipe and G2 name. An unconnected save input keeps automatic detection;
 a connected empty list records no LoRAs. Later savers inherit the recipe through
 `meta_info`.
@@ -196,9 +216,9 @@ a connected empty list records no LoRAs. Later savers inherit the recipe through
 The model thumbnail picker supports Nodes 1.0 and Nodes 2.0. It uses a DOM
 widget with a 150 px minimum height; click it or press Enter to browse models.
 
-## Save for BasementUI (`BasementUISave`) + BasementUI Metadata Viewer
+## Basement Image Saver (`BasementUISave`)
 
-Find **Save for BasementUI** under **Basement/Save**. Connect either source:
+Find **Basement Image Saver** under **Basement/Save**. Connect either source:
 
 - **`images`** accepts an IMAGE or batch from Load Image, VAE Decode, an upscaler, or another saver. It takes priority if both sources are connected. Without LoRA Manager, direct images still save with available metadata.
 - **`latent` + `vae`** decodes internally as before. The first saver on this path requires LoRA Manager to collect the recipe.
@@ -241,14 +261,9 @@ the Krea 2 family; a Turbo variant requires known library metadata.
   saver or the **BasementUI Metadata Viewer**) and `file_name` (the saved name, one
   per line).
 
-## Basement Image Metadata
+## BasementUI Metadata Viewer
 
-Drop an image onto this node, use the upload button to browse files, or search
-the image dropdown for an existing input. Connect `meta_info` to **BasementUI
-Metadata Viewer**. Dropping/selecting an image, opening the workflow, or connecting
-a viewer automatically reads the image and updates the viewer without queuing.
-The node previews the selected image; `raw_metadata` outputs the full metadata
-record as JSON text when the workflow executes.
+Connect `meta_info` from **Basement Image Saver** or drop an image directly onto the viewer.
 
 The viewer exposes each entry as an output: prompt, negative, seed, steps, CFG,
 sampler, scheduler, model/base model, LoRA text list, dimensions, encoders, name,
@@ -260,8 +275,7 @@ Missing numeric values block their output rather than substituting zero. Combo
 inputs need a suitable text-to-combo adapter. For batches, outputs use the last
 image; paging changes the display and the image used by the Apply button.
 
-The viewer also accepts an image directly through **Drop image here or choose
-image**. Reading an image automatically updates Basement Loader (model, encoder,
+Reading an image automatically updates Basement Loader (model, encoder,
 encoder type and VAE), Sampler Control (including seed, steps, CFG, sampler and
 scheduler), and the LoRA stack without control links or queuing. Disable automatic
 application to inspect first, then use **Apply image settings**. Target selectors

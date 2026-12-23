@@ -21,9 +21,10 @@ export function fillMetadataInputs(node, item) {
             const options = typeof widget.options?.values === "function" ? widget.options.values() : widget.options?.values;
             if (Array.isArray(options) && !options.includes(value)) continue;
             if (widget.value === value) continue;
+            const oldValue = widget.value;
             widget.value = value;
             widget.callback?.(value);
-            target.onWidgetChanged?.(widget.name, value);
+            target.onWidgetChanged?.(widget.name, value, oldValue, widget);
             target.setDirtyCanvas?.(true, true);
         }
     }

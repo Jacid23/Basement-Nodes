@@ -1,5 +1,5 @@
 # BasementUI Re-save Library: gives images already in the Prompt Organizer
-# library the same metadata "Save for BasementUI" writes for a new
+# library the same metadata "Basement Image Saver" writes for a new
 # generation, without touching their pixels or their names.
 #
 # For each finished G2_ WebP under <library>\images\<folder> (and its
@@ -289,7 +289,7 @@ def resave_image(root, webp, webp_level, thumb_level, write):
 class BasementUIResaveLibrary:
     NAME = "BasementUI Re-save Library"
     CATEGORY = "Basement/Save"
-    DESCRIPTION = ("Gives images already in the Prompt Organizer library the same metadata Save for BasementUI writes "
+    DESCRIPTION = ("Gives images already in the Prompt Organizer library the same metadata Basement Image Saver writes "
                    "for a new generation. Only the metadata inside each WebP is replaced; pixels and names never "
                    "change and PNG originals are not touched. Dry run first.")
     RETURN_TYPES = ("STRING",)

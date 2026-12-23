@@ -16,7 +16,11 @@
 .basement-lora-image { width:100%; aspect-ratio:1; display:flex; align-items:center; justify-content:center; overflow:hidden; border-radius:3px; background:#00000033; font-size:11px; }
 .basement-lora-image img { width:100%; height:100%; object-fit:cover; }
 .basement-lora-caption { position:absolute; inset:5px 5px auto; padding:5px; color:#f4f4f4; background:#111111f2; border-radius:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; visibility:hidden; z-index:1; }
-.basement-lora-card:hover .basement-lora-caption,.basement-lora-card:focus-within .basement-lora-caption { visibility:visible; }
+.basement-lora-name-tooltip { position:fixed; inset:auto; margin:0; box-sizing:border-box; width:max-content; max-width:min(560px,calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:hidden; padding:12px 16px; border:1px solid #71829b; border-radius:8px; background:#111923; color:#f5f7fc; box-shadow:0 8px 28px #0008; font:14px/1.45 system-ui,sans-serif; text-align:left; overflow-wrap:anywhere; white-space:normal; pointer-events:none; z-index:2147483647; }
+.basement-lora-name-tooltip[hidden] { display:none; }
+.basement-lora-name-tooltip strong { display:block; font-weight:650; }
+.basement-lora-name-tooltip span { display:block; margin-top:5px; color:#becbdf; font-size:12px; }
+.basement-lora-name-tooltip span[hidden] { display:none; }
 .basement-lora-controls { display:flex; align-items:center; gap:3px; margin-top:5px; }
 .basement-lora-controls button { padding:3px; font-size:10px; flex:1; }
 .basement-lora-controls button[aria-pressed=true] { background:#164f62; border-color:#55b8c9; }

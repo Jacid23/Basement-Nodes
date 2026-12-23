@@ -1,5 +1,7 @@
 # Scene prompts
 
+> This guide covers the deprecated scene nodes in older workflows. For new projects, use [Basement Scene Loader](README.md#scene-library). To add the old nodes from search, start ComfyUI with `BASEMENT_LEGACY_NODES=1`.
+
 Restart ComfyUI and refresh its browser tab. Search for these nodes under **Basement / Scene**:
 
 - **Basement Scene Preset** — use copies for camera shot, location, character A, character B, and optional lighting.

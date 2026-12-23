@@ -14,3 +14,7 @@ __pycache__/
 .env
 .env.*
 *.log
+visual_catalog.local.json
+visual_thumbnails.local/
+selectors/
+tools/

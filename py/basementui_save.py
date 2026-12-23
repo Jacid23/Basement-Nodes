@@ -1,4 +1,4 @@
-# Save for BasementUI: saves one generation the way the BasementUI Prompt
+# Basement Image Saver: saves one generation the way the BasementUI Prompt
 # Organizer library expects it, so no field-kit pass is needed afterwards.
 #
 # One general saver. Chain several, passing meta_info into the next meta_info, to write
@@ -149,7 +149,7 @@ def _cached_base_model(model_file):
                     if entry.get("file_name") in wanted and label.lower() not in ("", "unknown", "n/a", "none"):
                         return label
     except Exception as error:  # the cache is optional; the name guess still works
-        logger.debug("[Save for BasementUI] base model lookup failed: %s", error)
+        logger.debug("[Basement Image Saver] base model lookup failed: %s", error)
     return None
 
 
@@ -165,7 +165,7 @@ def _file_base_model(model_file):
             if any(key.endswith("txtfusion.projector.weight") for key in model.keys()):
                 return "Krea 2"
     except (OSError, SafetensorError) as error:
-        logger.debug("[Save for BasementUI] base model header lookup failed: %s", error)
+        logger.debug("[Basement Image Saver] base model header lookup failed: %s", error)
     return None
 
 
@@ -530,9 +530,10 @@ def _retry_locked(action, path, give_up_quietly=False, seconds=10.0):
 
 
 class BasementUISave:
-    NAME = "Save for BasementUI"
+    NAME = "Basement Image Saver"
+    SEARCH_ALIASES = ["Save for BasementUI"]
     CATEGORY = "Basement/Save"
-    SOURCE_REQUIRED = "Connect images or both latent and vae to Save for BasementUI."
+    SOURCE_REQUIRED = "Connect images or both latent and vae to Basement Image Saver."
     DESCRIPTION = ("Save images directly or decode a latent with a VAE. The first saver names each image with its G2 "
                    "code (recipe + saved byte size); chain more savers through meta_info to save other versions "
                    "(full WebP, thumbnail) under the same name plus their own prefix/suffix.")
@@ -608,6 +609,9 @@ class BasementUISave:
                 if received not in (FOLDER, "STRING", "*"):
                     return "save_folder must come from a folder or text output"
                 continue
+            # The core lazy Switch reports a generic type until the selected branch runs.
+            if name == "images" and received == "COMFY_MATCHTYPE_V3":
+                continue
             wanted = expected.get(name)
             if wanted and received != wanted and received != "*":
                 return f"{name} expects {wanted}, got {received}"
@@ -624,6 +628,8 @@ class BasementUISave:
             if latent is None or vae is None:
                 raise ValueError(self.SOURCE_REQUIRED)
             images = vae.decode(latent["samples"])
+        if len(getattr(images, "shape", ())) not in (4, 5):
+            raise ValueError("The selected branch must provide an IMAGE batch to the saver.")
         if len(images.shape) == 5:  # video VAEs return frames
             images = images.reshape(-1, images.shape[-3], images.shape[-2], images.shape[-1])
         name_from = meta_info
@@ -641,7 +647,7 @@ class BasementUISave:
                 collector, processor, constants = manager
                 collected = collector.get_metadata() or {}
             elif decode:
-                raise RuntimeError("Save for BasementUI needs the LoRA Manager node pack (comfyui-lora-manager) for its metadata collector.")
+                raise RuntimeError("Basement Image Saver needs the LoRA Manager node pack (comfyui-lora-manager) for its metadata collector.")
             prompt_object = collected.get("current_prompt")
             original_prompt = getattr(prompt_object, "original_prompt", None) or prompt or {}
             keep = _ancestors(original_prompt, id) | {str(id)}
@@ -734,7 +740,7 @@ class BasementUISave:
                     "files": files,
                 })
                 names.append(name)
-                logger.info("[Save for BasementUI] %s", target)
+                logger.info("[Basement Image Saver] %s", target)
         finally:
             if fingerprints is not None:
                 fingerprints.close()
@@ -778,7 +784,7 @@ def _meta_outputs(item):
 
 
 class BasementUIMetaViewer:
-    """Shows what Save for BasementUI wrote: name, recipe, tags and files."""
+    """Shows what Basement Image Saver wrote: name, recipe, tags and files."""
     NAME = "BasementUI Metadata Viewer"
     CATEGORY = "Basement/Save"
     DESCRIPTION = "Drop/upload an image to read its metadata and set Basement Loader, LoRA stack and Sampler Control widgets without control links. Choose targets when multiple nodes exist. Missing settings are left unchanged; unavailable files are reported. Also accepts meta_info from Save or Image Metadata."
@@ -836,7 +842,7 @@ def _register_routes():
         from server import PromptServer  # pyright: ignore[reportMissingImports]
         from aiohttp import web
     except Exception as error:  # outside ComfyUI (tests)
-        logger.debug("[Save for BasementUI] routes not registered: %s", error)
+        logger.debug("[Basement Image Saver] routes not registered: %s", error)
         return
 
     @PromptServer.instance.routes.get("/basementui/browse")

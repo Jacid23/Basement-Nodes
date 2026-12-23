@@ -24,7 +24,7 @@ export function Review({plan,name,setName,busy,back,save}: Props) {
     <div className="review-title">
       <button className="ghost" onClick={back} disabled={busy}><ArrowLeft size={16}/> Edit</button>
       <strong>Review changes</strong>
-      <span className="count">{paths.length} paths</span>
+      <span className="count">{paths.length} {paths.length === 1 ? 'path' : 'paths'}</span>
     </div>
     <div className="scroll review">
       {paths.map(({id,next,name}) => <div key={id} className="change">
