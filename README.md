@@ -1,6 +1,6 @@
 # Basement Nodes
 
-**12 nodes for ComfyUI** · [Node list](#included-nodes) · [Install](#install) · [Loader wiring](#basement-loader) · [ID editor](#basement-node-id-editor)
+**11 nodes for ComfyUI** · [Node list](#included-nodes) · [Install](#install) · [Loader wiring](#basement-loader) · [ID editor](#basement-node-id-editor)
 
 **Using a model other than Krea 2?** Leave `preset` disconnected on **Basement Loader** and **BasementUI Sampler Control**. Skip **Basement Krea 2 Box References**. Choose encoders, VAEs and LoRAs that match your model.
 
@@ -21,9 +21,11 @@ ComfyUI supplies PyTorch, NumPy, Pillow, safetensors and aiohttp. The pack adds 
 
 ### Older workflows
 
-The eight retired nodes from v1.1.0 remain registered for existing workflows and API prompts. ComfyUI marks Model Picker, Re-save Library, Image Metadata, Story Loader, Scene Preset, Action Batcher, Scene Composer and Conditioning Preset as deprecated. The old Node ID Editor still opens in saved workflows. Use **Live Preview → Node IDs** for new ones.
+Older workflows can still use the Node ID Editor. For new workflows, open **Live Preview → Node IDs**.
 
-Set `BASEMENT_LEGACY_NODES=1` before launch to show the eight retired nodes in search, or `BASEMENT_LEGACY_NODES=0` to disable them and their story and preset routes. Leave the variable unset for the default compatibility mode. Keep a copy of your old `presets/scenes` folder when changing installations.
+Use the combined **Basement Loader** to load diffusion weights. Drop an image into **BasementUI Metadata Viewer** to inspect its settings.
+
+For older workflows, six deprecated nodes are registered by default. Set `BASEMENT_LEGACY_NODES=1` before launch to show Model Picker, Story Loader, Scene Preset, Action Batcher, Scene Composer and Conditioning Preset in search. Set `BASEMENT_LEGACY_NODES=0` to disable them and their story and preset routes. Keep a copy of your old `presets/scenes` folder when changing installations.
 
 ## Included nodes
 
@@ -61,7 +63,6 @@ The library starts empty. Open **Browse library → Add card**, choose an image,
 | Node | What it does | Model and requirements |
 | --- | --- | --- |
 | [Basement Loader](#basement-loader)<br>`BasementLoader` | Load a diffusion model, one text encoder and a VAE with individual device choices. Set dimensions and batch size in the same node. | Uses ComfyUI’s standalone loaders. Only `preset` targets **Krea 2**. Use a separate loader for multiple text encoders. |
-| Basement Diffusion Loader (Thumbnails + GPU)<br>`DiffusionThumbnailLoaderMultiGPU` | Pick a diffusion model by thumbnail and output `MODEL`. | Standalone diffusion weights supported by ComfyUI. Supply text encoding and VAE decoding separately. |
 | [Basement LoRA Loader](#basement-lora-loader)<br>`BasementLoraLoader` | Browse, order and apply a LoRA stack with separate strengths. | Requires [ComfyUI LoRA Manager](https://github.com/willmiao/ComfyUI-Lora-Manager) and a compatible base model. CLIP is optional. |
 | [Basement Lora Dealer](#basement-lora-dealer)<br>`BasementLoraDealer` | Keep large sets of LoRA cards preloaded in named groups and switch between saved setups. | Requires LoRA Manager. Match each LoRA to the base model and any text encoder it changes. |
 

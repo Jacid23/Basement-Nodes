@@ -1,6 +1,5 @@
-"""Read-only image metadata, adapted from the Image Tools kit's source readers."""
+"""Read embedded generation settings for the BasementUI Metadata Viewer."""
 
-import hashlib
 import json
 import os
 import re
@@ -12,7 +11,11 @@ from pathlib import Path
 import folder_paths
 from PIL import Image
 
-from .basementui_resave import PARAMETER_KEYS, _parse_parameters
+PARAMETER_KEYS = {
+    "Steps": "steps", "Sampler": "sampler", "Schedule type": "scheduler", "CFG scale": "cfg", "Seed": "seed",
+    "Model": "model", "Base model": "base_model", "VAE": "vae", "CLIP": "clip", "Text encoder": "txt_encoder",
+    "Lora": "loras", "Original size": "original_size_bytes", "Size": "size",
+}
 
 
 def _json(value):
@@ -215,7 +218,6 @@ def normalize_metadata(record, width, height):
     for name in ('PNG:Parameters', 'Parameters', 'ExifIFD:UserComment', 'EXIF:UserComment', 'IFD0:ImageDescription', 'PNG:Comment'):
         value = _get(record, name)
         if isinstance(value, str) and re.search(r'(?:^|\n)\s*Steps:', value):
-            fields.update(_parse_parameters(value))
             settings = next(line.strip() for line in reversed(value.splitlines()) if line.strip().startswith('Steps:'))
             pairs = dict(part.split(':', 1) for part in re.split(r',\s*(?=[A-Za-z][A-Za-z0-9 _-]*:)', settings) if ':' in part)
             fields.update({PARAMETER_KEYS[key.strip()]: text.strip() for key, text in pairs.items() if key.strip() in PARAMETER_KEYS})
@@ -224,10 +226,13 @@ def normalize_metadata(record, width, height):
                     output = 'txt_encoder' if re.search('qwen|t5|text.encoder', text, re.I) else 'vae' if re.search('vae|(?:^|[/_ -])ae(?:[._ -]|$)', text, re.I) else 'clip' if re.search('clip', text, re.I) else None
                     if output:
                         fields.setdefault(output, text.strip())
-            # Preserve multiline negative prompts, which the resave parser flattens.
-            body = re.split(r'\n\s*Steps:', value, maxsplit=1)[0]
-            if 'Negative prompt:' in body:
-                fields['prompt'], fields['negative'] = (part.strip() for part in body.split('Negative prompt:', 1))
+            # Everything before the settings line can include multiline positive and negative prompts.
+            body = value.rsplit(settings, 1)[0]
+            positive, marker, negative = body.partition('Negative prompt:')
+            if positive.strip():
+                fields['prompt'] = positive.strip()
+            if marker:
+                fields['negative'] = negative.strip()
             break
     graph = _json(_get(record, 'PNG:Invokeai_graph', 'invokeai_graph'))
     if isinstance(graph, dict):
@@ -304,7 +309,7 @@ def normalize_metadata(record, width, height):
     return fields, tags
 
 
-def read_image_metadata(path):
+def read_recipe(path):
     with Image.open(path) as image:
         width, height = image.size
         record = {key: value for key, value in image.info.items() if isinstance(value, (str, int, float))}
@@ -329,34 +334,13 @@ def read_image_metadata(path):
     return meta, json.dumps(record, ensure_ascii=False, indent=2)
 
 
-class BasementImageMetadata:
-    DESCRIPTION = 'Drop an image or browse/upload one. Connected BasementUI Metadata Viewers update automatically. raw_metadata contains the complete metadata record as JSON when the workflow executes.'
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        root = folder_paths.get_input_directory()
-        files = [name for name in os.listdir(root) if os.path.isfile(os.path.join(root, name))]
-        return {'required': {'image': (sorted(folder_paths.filter_files_content_types(files, ['image'])), {'image_upload': True})}}
-
-    RETURN_TYPES = ('BASEMENTUI_META', 'STRING')
-    RETURN_NAMES = ('meta_info', 'raw_metadata')
-    FUNCTION = 'read'
-    CATEGORY = 'Basement/Metadata'
-
-    def read(self, image):
-        path = folder_paths.get_annotated_filepath(image)
-        meta, raw = read_image_metadata(path)
-        name, base_dir = folder_paths.annotated_filepath(image)
-        kind = 'output' if base_dir == folder_paths.get_output_directory() else 'temp' if base_dir == folder_paths.get_temp_directory() else 'input'
-        preview = {'filename': os.path.basename(name), 'subfolder': os.path.dirname(name), 'type': kind}
-        return {'ui': {'images': [preview]}, 'result': ([meta], raw)}
-
-    @classmethod
-    def VALIDATE_INPUTS(cls, image):
-        return True if folder_paths.exists_annotated_filepath(image) else 'Choose an existing image.'
-
-    @classmethod
-    def IS_CHANGED(cls, image):
-        path = folder_paths.get_annotated_filepath(image)
-        with open(path, 'rb') as stream:
-            return hashlib.file_digest(stream, 'sha256').hexdigest()
+def viewer_image(image):
+    """Return the viewer's recipe and browser preview for one existing ComfyUI image."""
+    if not image or not folder_paths.exists_annotated_filepath(image):
+        raise ValueError('Choose an existing image.')
+    path = folder_paths.get_annotated_filepath(image)
+    meta, _ = read_recipe(path)
+    name, base_dir = folder_paths.annotated_filepath(image)
+    kind = 'output' if base_dir == folder_paths.get_output_directory() else 'temp' if base_dir == folder_paths.get_temp_directory() else 'input'
+    preview = {'filename': os.path.basename(name), 'subfolder': os.path.dirname(name), 'type': kind}
+    return {'items': [meta], 'preview': {'images': [preview]}}

@@ -19,7 +19,6 @@ import folder_paths
 
 from .py.model_quantization import model_quantization
 
-from .py.diffusion_loader import DiffusionThumbnailLoaderMultiGPU
 from .py.diffusion_clip_vae_loader import BasementLoader
 from .py.lora_loader import BasementLoraLoader, BasementLoraDealer
 from .py.live_preview import BasementLivePreview
@@ -27,14 +26,13 @@ from .py.reference import BasementReference
 from .py.box_references import BasementKrea2BoxReferences
 from .py.visual_selectors import BasementCameraLighting, BasementLocation, BasementSceneLoader, register_routes as _register_visual_routes
 from .py.scene_cards import register_routes as _register_card_routes
-from .py.image_metadata import BasementImageMetadata
+from .py.recipe_reader import viewer_image
 from .py.basementui_save import BasementUISave, BasementUIMetaViewer
 from .py.basementui_compare import BasementUICompareSheet, BasementUISamplerControl
 
 logger = logging.getLogger(__name__)
 
 NODE_CLASS_MAPPINGS = {
-    "DiffusionThumbnailLoaderMultiGPU": DiffusionThumbnailLoaderMultiGPU,
     "BasementLoader": BasementLoader,
     "BasementLoraLoader": BasementLoraLoader,
     "BasementLoraDealer": BasementLoraDealer,
@@ -50,7 +48,6 @@ NODE_CLASS_MAPPINGS = {
     "BasementUISamplerControl": BasementUISamplerControl,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "DiffusionThumbnailLoaderMultiGPU": "Basement Diffusion Loader (Thumbnails + GPU)",
     "BasementLoader": "Basement Loader",
     "BasementLoraLoader": "Basement LoRA Loader",
     "BasementLoraDealer": "Basement Lora Dealer",
@@ -170,12 +167,12 @@ def _register_routes():
         return web.json_response({"quantization": label})
 
     @PromptServer.instance.routes.get("/basementui/image-metadata")
-    async def image_metadata(request):
+    async def viewer_metadata(request):
         try:
-            result = await asyncio.to_thread(BasementImageMetadata().read, request.rel_url.query.get("image", ""))
+            result = await asyncio.to_thread(viewer_image, request.rel_url.query.get("image", ""))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             return web.json_response({"error": str(error)}, status=400)
-        return web.json_response({"items": result["result"][0], "preview": result["ui"]}, headers={"Cache-Control": "no-store"})
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
 
     @PromptServer.instance.routes.get("/basementui/metadata-loras")
     async def metadata_loras(request):
@@ -193,15 +190,12 @@ _register_card_routes()
 _legacy = os.environ.get("BASEMENT_LEGACY_NODES")
 if _legacy != "0":
     from .py.model_picker import BasementModelPicker
-    from .py.basementui_resave import BasementUIResaveLibrary
     from .py.story_loader import BasementStoryLoader, register_routes as _register_story_routes
     from .py.scene_prompts import BasementScenePreset, BasementActionBatcher, BasementSceneComposer, register_routes as _register_scene_routes
     from .py.basementui_compare import BasementUIConditioningPreset
 
     _legacy_nodes = {
-        "BasementImageMetadata": BasementImageMetadata,
         "BasementModelPicker": BasementModelPicker,
-        "BasementUIResaveLibrary": BasementUIResaveLibrary,
         "BasementUIConditioningPreset": BasementUIConditioningPreset,
         "BasementStoryLoader": BasementStoryLoader,
         "BasementScenePreset": BasementScenePreset,
@@ -209,14 +203,11 @@ if _legacy != "0":
         "BasementSceneComposer": BasementSceneComposer,
     }
     # The three V3 scene nodes declare deprecation in their schemas instead.
-    for _cls in (BasementImageMetadata, BasementModelPicker, BasementUIResaveLibrary,
-                 BasementUIConditioningPreset, BasementStoryLoader):
+    for _cls in (BasementModelPicker, BasementUIConditioningPreset, BasementStoryLoader):
         _cls.DEPRECATED = _legacy != "1"
     NODE_CLASS_MAPPINGS.update(_legacy_nodes)
     NODE_DISPLAY_NAME_MAPPINGS.update({
-        "BasementImageMetadata": "Basement Image Metadata",
         "BasementModelPicker": "Basement Model Picker",
-        "BasementUIResaveLibrary": "BasementUI Re-save Library",
         "BasementUIConditioningPreset": "BasementUI Conditioning Preset",
         "BasementStoryLoader": "Basement Story Loader",
         "BasementScenePreset": "Basement Scene Preset",

@@ -37,6 +37,7 @@ from safetensors import SafetensorError, safe_open
 from comfy_execution.graph_utils import ExecutionBlocker
 
 from .g2_fingerprint import FingerprintDatabase
+from .recipe_reader import read_recipe
 
 logger = logging.getLogger(__name__)
 
@@ -787,7 +788,7 @@ class BasementUIMetaViewer:
     """Shows what Basement Image Saver wrote: name, recipe, tags and files."""
     NAME = "BasementUI Metadata Viewer"
     CATEGORY = "Basement/Save"
-    DESCRIPTION = "Drop/upload an image to read its metadata and set Basement Loader, LoRA stack and Sampler Control widgets without control links. Choose targets when multiple nodes exist. Missing settings are left unchanged; unavailable files are reported. Also accepts meta_info from Save or Image Metadata."
+    DESCRIPTION = "Drop/upload an image to read its metadata and set Basement Loader, LoRA stack and Sampler Control widgets without control links. Choose targets when multiple nodes exist. Missing settings are left unchanged; unavailable files are reported. Also accepts meta_info from Basement Image Saver."
     RETURN_TYPES = tuple(kind for _, kind in META_OUTPUTS)
     RETURN_NAMES = tuple(name for name, _ in META_OUTPUTS)
     FUNCTION = "show"
@@ -799,12 +800,10 @@ class BasementUIMetaViewer:
 
     def show(self, meta_info=None, image=""):
         if meta_info is None and image:
-            # The image reader imports the resaver, which imports this module.
-            from .image_metadata import read_image_metadata
             path = folder_paths.get_annotated_filepath(image)
             if not folder_paths.exists_annotated_filepath(image):
                 raise ValueError('Choose an existing image.')
-            meta_info = [read_image_metadata(path)[0]]
+            meta_info = [read_recipe(path)[0]]
         if meta_info is None:
             meta_info = []
         items = meta_info if isinstance(meta_info, list) else [meta_info]
