@@ -35,7 +35,11 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.root = self.tmp / "Library"
-        self.enterContext(patch.dict(os.environ, BASEMENT_VISUAL_ROOT=str(self.root)))
+        self.enterContext(patch.multiple(
+            visual, DEFAULT_ROOT=self.tmp / "Basement" / "Prompt Library",
+            THUMBNAIL_CONFIG=self.tmp / "thumbnail_root.txt", LIBRARY_CONFIG=self.tmp / "Basement" / "prompt_library.json",
+        ))
+        self.enterContext(patch.dict(os.environ, BASEMENT_VISUAL_ROOT=str(self.root), BASEMENT_THUMBNAIL_ROOT=""))
         routes = web.RouteTableDef()
         instance = types.SimpleNamespace(routes=routes)
         server = types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=instance))
@@ -66,6 +70,105 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
             form.add_field(name, value)
         return await self.post("import", status, data=form)
 
+    def configure_library(self):
+        os.environ.pop("BASEMENT_VISUAL_ROOT", None)
+        os.environ.pop("BASEMENT_THUMBNAIL_ROOT", None)
+        self.shared = self.tmp / "Shared"
+        (self.shared / "Line 1").mkdir(parents=True)
+        visual.THUMBNAIL_CONFIG.write_text(str(self.shared) + "\n", encoding="utf-8")
+
+    async def library(self, action="status", path=None, status=200):
+        params = {"action": action}
+        if path is not None:
+            params["path"] = str(path)
+        return await self.post("library", status, json=params)
+
+    async def test_library_selection_persists_and_switches_first_saves_and_catalog(self):
+        self.configure_library()
+        initial_config = visual.THUMBNAIL_CONFIG.read_bytes()
+        initial = await self.library()
+        self.assertEqual(initial["source"], "shared")
+        self.assertEqual(initial["path"], str(self.shared))
+        self.assertEqual(initial["sharedPath"], str(self.shared))
+        self.assertEqual(initial["defaultPath"], str(visual.DEFAULT_ROOT))
+        self.assertIs(initial["numbered"], True)
+        self.assertIs(initial["available"], True)
+        self.assertFalse(visual.DEFAULT_ROOT.exists())
+        default = await self.library("default")
+        self.assertEqual(default["source"], "default")
+        self.assertEqual(default["path"], str(visual.DEFAULT_ROOT))
+        self.assertIs(default["numbered"], False)
+        await self.upload(image_bytes(), CARD)
+        self.assertTrue((visual.DEFAULT_ROOT / "Scenes" / "Indoors" / "Café.png").is_file())
+        self.assertEqual(visual.load_catalog().choices["location"][CARD["label"]], CARD["text"])
+
+        self.root.mkdir()
+        custom = await self.library("use", self.root)
+        self.assertEqual(custom["source"], "custom")
+        self.assertEqual(custom["path"], str(self.root))
+        self.assertIs(custom["numbered"], False)
+        self.assertEqual(await self.library(), custom)
+        self.assertTrue(visual.LIBRARY_CONFIG.is_file())
+        self.assertFalse(visual.load_catalog().items)
+        await self.upload(image_bytes(), {**CARD, "text": "Custom version."})
+        self.assertTrue((self.root / "Scenes" / "Indoors" / "Café.png").is_file())
+        self.assertEqual(visual.load_catalog().choices["location"][CARD["label"]], "Custom version.")
+        await self.library("default")
+        self.assertEqual(visual.load_catalog().choices["location"][CARD["label"]], CARD["text"])
+        self.assertEqual(await self.library("shared"), initial)
+        self.assertEqual(await self.library(), initial)
+        self.assertFalse(visual.load_catalog().items)
+        self.assertEqual(visual.THUMBNAIL_CONFIG.read_bytes(), initial_config)
+        self.assertFalse(list(self.shared.rglob("*.png")))
+
+    async def test_library_browse_lists_only_folders_and_numbered_custom_routes_saves(self):
+        self.configure_library()
+        (self.root / "Line 1").mkdir(parents=True)
+        (self.root / "Other").mkdir()
+        (self.root / "ignore.txt").write_text("not a folder", encoding="utf-8")
+        listing = await self.library("browse", self.root)
+        self.assertEqual(listing["path"], str(self.root))
+        self.assertEqual(listing["parent"], str(self.tmp))
+        self.assertCountEqual(listing["folders"], [
+            {"name": name, "path": str(self.root / name)} for name in ("Line 1", "Other")
+        ])
+        self.assertEqual(visual.library_root(), self.shared)
+        custom = await self.library("use", self.root)
+        self.assertEqual(custom["source"], "custom")
+        self.assertIs(custom["numbered"], True)
+        item = (await self.upload(image_bytes(), {**CARD, "field": "lighting"}))["item"]
+        self.assertEqual(item["folder"], "Line 1/Lighting")
+        self.assertEqual(visual.load_catalog().items, [item])
+        self.assertEqual(visual.thumbnail_root(), self.shared)
+
+    async def test_library_invalid_paths_and_unauthorized_access_leave_selection_unchanged(self):
+        self.configure_library()
+        self.root.mkdir()
+        initial = await self.library()
+        for action in ("status", "browse", "use"):
+            response = await self.client.post(URL + "library", headers={"Origin": self.headers["Origin"]},
+                                              json={"action": action, "path": str(self.root)})
+            self.assertEqual(response.status, 403)
+        for path in (None, "relative", self.tmp / "Missing", visual.THUMBNAIL_CONFIG):
+            with self.subTest(path=path):
+                await self.library("use", path, 400)
+        self.assertEqual(await self.library(), initial)
+        self.assertFalse((self.tmp / "Missing").exists())
+
+    async def test_library_environment_override_blocks_all_switches(self):
+        self.configure_library()
+        self.root.mkdir()
+        selected = await self.library("use", self.root)
+        saved = visual.LIBRARY_CONFIG.read_bytes()
+        with patch.dict(os.environ, BASEMENT_VISUAL_ROOT=str(self.shared)):
+            override = await self.library()
+            self.assertEqual(override["source"], "environment")
+            self.assertEqual(override["path"], str(self.shared))
+            for action in ("use", "default", "shared"):
+                await self.library(action, self.root if action == "use" else None, 409)
+        self.assertEqual(visual.LIBRARY_CONFIG.read_bytes(), saved)
+        self.assertEqual(await self.library(), selected)
+
     async def test_first_card_creates_the_nested_library_on_a_clean_install(self):
         root = self.tmp / "Basement" / "Prompt Library"
         self.assertFalse(root.parent.exists())
@@ -73,6 +176,46 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
             await self.upload(image_bytes(), CARD)
             self.assertEqual(visual.load_catalog().choices["location"][CARD["label"]], CARD["text"])
             self.assertEqual(len(list(root.rglob("*.png"))), 1)
+
+    async def test_numbered_imports_use_existing_groups_and_preserve_archives(self):
+        self.enterContext(patch.dict(os.environ, BASEMENT_VISUAL_ROOT="", BASEMENT_THUMBNAIL_ROOT=str(self.root)))
+        group = "Line 3 - Line 6/Characters/SFW/Female/Body/Hair Color"
+        card = dict(field="custom", group=group, label="Gold", text="Golden hair")
+        await self.upload(image_bytes(), card, 404)
+        self.assertFalse(self.root.exists())
+        (self.root / group).mkdir(parents=True)
+        item = (await self.upload(image_bytes(), card))["item"]
+        self.assertEqual(item["folder"], group)
+        updated = (await self.upload(image_bytes(), {**card, "text": "Strawberry gold",
+                                                    "replace_thumb": item["thumb"]}))["item"]
+        self.assertEqual(updated["group"], group)
+        self.assertEqual(updated["text"], "Strawberry gold")
+        for bad in ("Line 3 - Line 6/Missing", "../Private", "loras/Library", "Line 2/../.archive", r"Line 2\Scene"):
+            await self.upload(image_bytes(), {**card, "group": bad}, 400)
+        self.assertFalse((self.root / "Custom").exists())
+        for field, destination in [
+            ("location", "Line 7/Location/Indoors"), ("theme", "Line 2/Themes"),
+            ("framing", "Line 1/Camera Framing/Indoors"), ("lighting", "Line 1/Lighting"),
+            ("composition", "Line 1/Composition"), ("camera_angle", "Line 1/Camera Angle"),
+            ("custom", "Custom/Indoors"),
+        ]:
+            imported = (await self.upload(image_bytes(), {**CARD, "field": field}))["item"]
+            self.assertEqual(imported["folder"], destination)
+        self.assertEqual(visual.load_catalog().warnings, [])
+
+    async def test_numbered_jpeg_archive_restores_original_bytes(self):
+        self.enterContext(patch.dict(os.environ, BASEMENT_VISUAL_ROOT="", BASEMENT_THUMBNAIL_ROOT=str(self.root)))
+        path = self.root / "Line 2" / "Scene" / "Dawn.jpg"
+        path.parent.mkdir(parents=True)
+        data = image_bytes("JPEG", comment=b"Pink sunrise")
+        path.write_bytes(data)
+        item, = visual.load_catalog().items
+        self.assertEqual(item["text"], "Pink sunrise")
+        token = (await self.post("archive", json={"thumb": item["thumb"]}))["token"]
+        self.assertFalse(path.exists())
+        await self.post("restore", json={"token": token})
+        self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(visual.load_catalog().items[0]["group"], "Line 2/Scene")
 
     async def test_import_from_supported_images_strips_private_data(self):
         for fmt in ("PNG", "JPEG", "WEBP"):
@@ -87,6 +230,146 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(visual.parse_card(raw), card)
         self.assertEqual(len(visual.load_catalog().items), 3)
         self.assertEqual(len([p for p in self.tmp.rglob("*") if p.is_file()]), 3)
+
+    async def test_custom_groups_can_reuse_labels_and_round_trip(self):
+        card = dict(field="custom", label="Blue", group="Hats", text="A blue hat in Montréal.")
+        first = (await self.upload(image_bytes("JPEG"), card))["item"]
+        self.assertEqual(first["value"], '["Hats","Blue"]')
+        path = self.root / "Custom" / "Hats" / "Blue.png"
+        with Image.open(path) as image:
+            self.assertEqual(set(image.text), {"BasementPrompt", "Comment"})
+            self.assertEqual(image.text["Comment"], card["text"])
+            self.assertEqual(visual.parse_card(image.text["BasementPrompt"]), card)
+        second = (await self.upload(image_bytes(), {**card, "group": "Eyes", "text": "Blue eyes"}))["item"]
+        self.assertEqual(second["value"], '["Eyes","Blue"]')
+        self.assertEqual(second["label"], first["label"])
+        self.assertCountEqual(visual.load_catalog().items, [first, second])
+        self.assertNotIn("custom", visual.BasementSceneLoader.INPUT_TYPES()["required"])
+        await self.upload(image_bytes(), {**card, "group": "HATS", "label": "blue"}, 409)
+        token = (await self.post("archive", json={"thumb": first["thumb"]}))["token"]
+        self.assertEqual(visual.load_catalog().items, [second])
+        await self.post("restore", json={"token": token})
+        self.assertEqual(visual.load_catalog().choices["custom"][first["value"]], card["text"])
+        other = self.tmp / "Other"
+        with patch.dict(os.environ, BASEMENT_VISUAL_ROOT=str(other)):
+            imported = (await self.upload(path.read_bytes()))["item"]
+            self.assertEqual(imported["text"], card["text"])
+            self.assertEqual(imported["value"], first["value"])
+
+    async def test_custom_edit_returns_new_item_and_archives_exact_original(self):
+        card = {**CARD, "field": "custom"}
+        first = (await self.upload(image_bytes(), card))["item"]
+        path = self.root / "Custom" / "Indoors" / "Café.png"
+        original = path.read_bytes()
+        fields = {**card, "text": "A café after dark.", "replace_thumb": first["thumb"]}
+        updated = (await self.upload(image_bytes("WEBP"), fields))["item"]
+        self.assertNotEqual(updated["thumb"], first["thumb"])
+        self.assertEqual(updated["value"], first["value"])
+        self.assertEqual(updated["text"], fields["text"])
+        with Image.open(path) as image:
+            self.assertEqual(image.text["Comment"], fields["text"])
+            self.assertEqual(visual.parse_card(image.text["BasementPrompt"])["text"], fields["text"])
+        await self.upload(image_bytes(), fields, 409)
+        self.assertEqual(visual.load_catalog().items, [updated])
+        self.assertEqual([p.read_bytes() for p in (self.root / ".archive").rglob("*.png")], [original])
+
+    async def test_replace_rejects_invalid_identifiers_mismatches_and_unmanaged_files(self):
+        card = {**CARD, "field": "custom", "label": "A-B"}
+        data = image_bytes()
+        first = (await self.upload(data, card))["item"]
+        path = self.root / "Custom" / "Indoors" / "A-B.png"
+        original = path.read_bytes()
+        edit = {**card, "replace_thumb": first["thumb"], "text": "New text"}
+        for fields in ({"replace_thumb": "../A-B.png"}, {"replace_thumb": ""}, {"field": "location"},
+                       {"from_comment": "1"}):
+            await self.upload(data, {**edit, **fields}, 400)
+        for changes in ({"label": "A/B"}, {"group": "Outdoors"}, {"replace_thumb": "0" * 64}):
+            await self.upload(data, {**edit, **changes}, 409)
+        forbidden = await self.client.post(URL + "import", data={"image": BytesIO(data), **edit})
+        self.assertEqual(forbidden.status, 403)
+        self.assertEqual(path.read_bytes(), original)
+
+        moved = self.root / "A-B.png"
+        path.rename(moved)
+        path.write_bytes(data)
+        moved_id = visual.load_catalog().items[0]["thumb"]
+        await self.upload(data, {**edit, "replace_thumb": moved_id}, 409)
+        self.assertEqual(moved.read_bytes(), original)
+        self.assertEqual(path.read_bytes(), data)
+        foreign = image_bytes(pnginfo=visual.card_info(**{**card, "field": "lighting"}))
+        path.write_bytes(foreign)
+        wrong_id = visual.load_catalog().revisions["lighting", "A-B"]
+        await self.upload(data, {**edit, "replace_thumb": wrong_id}, 409)
+        self.assertEqual(path.read_bytes(), foreign)
+        self.assertFalse((self.root / ".archive").exists())
+
+    async def test_failed_custom_edit_rolls_back_without_clobbering_a_new_file(self):
+        card = {**CARD, "field": "custom"}
+        path = self.root / "Custom" / "Indoors" / "Café.png"
+        first = (await self.upload(image_bytes(), card))["item"]
+        original = path.read_bytes()
+        fields = {**card, "replace_thumb": first["thumb"], "text": "New text"}
+        move = api._move
+
+        def fail_pending(source, destination, signature):
+            if source.name.startswith(".card-"):
+                raise OSError("save failed")
+            move(source, destination, signature)
+
+        with patch.object(api, "_move", fail_pending):
+            await self.upload(image_bytes(), fields, 500)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(list(self.root.rglob(".card-*")))
+        fields["replace_thumb"] = visual.load_catalog().items[0]["thumb"]
+
+        def collide(source, destination, signature):
+            if source.name.startswith(".card-"):
+                destination.write_bytes(b"intervening file")
+            move(source, destination, signature)
+
+        with patch.object(api, "_move", collide):
+            await self.upload(image_bytes(), fields, 409)
+        self.assertEqual(path.read_bytes(), b"intervening file")
+        self.assertEqual(next((self.root / ".archive").rglob("*.png")).read_bytes(), original)
+        self.assertFalse(list(self.root.rglob(".card-*")))
+
+    async def test_explicit_comment_import_isolated_from_normal_png_scans(self):
+        self.root.mkdir()
+        meta = PngImagePlugin.PngInfo()
+        meta.add_itxt("Description", "Dusk")
+        meta.add_text("Comment", "  A warm sunset  ")
+        meta.add_text("prompt", "private")
+        data = image_bytes(pnginfo=meta)
+        (self.root / "plain.png").write_bytes(data)
+        self.assertFalse(visual.load_catalog().items)
+        await self.upload(data, status=400)
+        fields = dict(from_comment="1", label="Sky", group="Weather")
+        item = (await self.upload(data, fields))["item"]
+        self.assertEqual(item["text"], "A warm sunset")
+        self.assertEqual(item["field"], "custom")
+        with Image.open(self.root / item["folder"] / "Sky.png") as saved:
+            self.assertEqual(set(saved.text), {"BasementPrompt", "Comment"})
+            self.assertEqual(saved.text["Comment"], item["text"])
+        meta = PngImagePlugin.PngInfo()
+        meta.add_itxt("Description", "夕暮れ")
+        item = (await self.upload(image_bytes(pnginfo=meta), {**fields, "label": "Dusk"}))["item"]
+        self.assertEqual(item["text"], "夕暮れ")
+
+    async def test_reject_invalid_comment_imports(self):
+        fields = dict(from_comment="1", label="Sky", group="Weather")
+        await self.upload(image_bytes("JPEG"), fields, 400)
+        await self.upload(image_bytes(), fields, 400)
+        for key, value, status in (("Comment", "x" * 8001, 413), ("Description", '{"nodes": []}', 400),
+                                   ("workflow", "ignore", 400), ("prompt", "ignore", 400)):
+            meta = PngImagePlugin.PngInfo()
+            meta.add_text(key, value)
+            await self.upload(image_bytes(pnginfo=meta), fields, status)
+        meta = PngImagePlugin.PngInfo()
+        meta.add_text("Comment", "A blue sky")
+        for invalid in ({**fields, "from_comment": "0"}, {**fields, "field": "framing"},
+                        {**fields, "text": "override"}, {"from_comment": "1"}):
+            await self.upload(image_bytes(pnginfo=meta), invalid, 400)
+        self.assertFalse(list(self.root.rglob("*.png")))
 
     async def test_embedded_round_trip_preserves_nested_path_and_bytes(self):
         await self.upload(image_bytes(pnginfo=visual.card_info(**CARD)))

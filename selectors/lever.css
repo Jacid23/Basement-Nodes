@@ -1,0 +1,94 @@
+.wild {
+  --gold:#ffca76;--glint:#fff2c4;--case:#1e1715;
+  --brass:linear-gradient(125deg,#8b572a,#ffdb87 18%,#c27d36 31%,#673919 44%,#f7b657 66%,#ffe8ac 78%,#78421a);
+  display:flex;flex-direction:column;gap:9px;height:100%;padding:4px 3px 7px;container-type:inline-size;
+}
+.cabinet {
+  position:relative;flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 16%;gap:8px;
+  padding:11px 10px 10px 15px;border-radius:19px;border:3px solid transparent;
+  background:linear-gradient(120deg,#402627 0%,#1c1620 50%,#291d1a) padding-box,var(--brass) border-box;
+  box-shadow:inset 0 0 0 2px #371e0f,inset 0 0 0 3px #c1844855,inset 0 0 20px #000a,0 3px 5px #0005;
+}
+.machine {min-width:0;min-height:0;display:grid;grid-template-rows:19% minmax(0,1fr) 17%;gap:6px}
+.marquee,.meter {display:flex;justify-content:center;align-items:center;text-transform:uppercase}
+.marquee {
+  font:900 italic min(6.2cqw,36px)/1 "Segoe UI",sans-serif;letter-spacing:.09em;color:var(--glint);gap:1.6cqw;
+  text-shadow:0 1px #a24722,0 2px #743514,0 3px 2px #050101,0 0 17px #ffa52e55;
+}
+.marquee svg {color:var(--gold)}
+.marquee button {flex:1;height:80%;min-height:23px;border:1px solid #a9703d;border-radius:20px;padding:0;background:#120b0a}
+.marquee button:enabled:hover {background:#613312}
+.marquee button:focus-visible {outline-color:var(--glint)}
+.bank {
+  grid-area:2/1;justify-self:center;align-self:start;transform:translateY(-55%);z-index:2;
+  font:600 10px/1.2 Consolas,monospace;background:#211311;color:var(--glint);padding:0 7px;border-radius:10px;
+  border:1px solid #a9703d;pointer-events:none
+}
+.marquee span {flex:1;height:9px;background:radial-gradient(circle,#fffdd0 0 19%,#e79942 35%,transparent 48%) center/13px 9px;filter:drop-shadow(0 0 4px #ff991e)}
+.cabinet[data-ready=false] .marquee span {opacity:.47}
+.reels {
+  grid-area:2/1;display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:5px;min-height:0;border-radius:13px;padding:6px;
+  background:#161214;border:2px solid #a9703d;box-shadow:inset 0 3px 6px #000,0 1px 0 #ffe1a77d,0 -3px 7px #0008;
+}
+.reel {position:relative;min-height:0;border-radius:5px;overflow:hidden;background:var(--case);container-type:size}
+.drum {position:absolute;inset:0}
+.face {
+  display:grid;place-items:center;height:100%;width:100%;overflow:hidden;container-type:size;
+  background:linear-gradient(#8f692d,#ffebc6 27%,#fffaea 43%,#f6e6bc 66%,#b69566 85%,#674922)
+}
+.face i {font:italic 1000 min(75cqw,70cqh)/1 Georgia,serif;color:#b1201a;transform:translateX(-5%) skew(-6deg);
+  text-shadow:1px 1px #ffd478,1px 3px #7b2112,3px 4px 2px #0006;-webkit-text-stroke:1px #882718}
+.face img {width:100%;height:100%;min-height:0;object-fit:cover}
+.face .backdrop {position:absolute;inset:-10%;background:center/cover;filter:blur(8px) brightness(.55)}
+.face .backdrop + img {position:relative;object-fit:contain;padding-bottom:17px}
+.reel::after {content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px #ffe9b84d;
+  background:linear-gradient(#0009,#0000 20%,#fff2 27%,#fff1 33%,transparent 35% 70%,#0008)}
+.reel b {position:absolute;z-index:1;bottom:0;width:100%;font-size:12px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  text-align:center;color:#fff9eb;background:linear-gradient(transparent,#110909e8 55%);padding:18px 5px 5px}
+@container (width < 110px) and (height >= 84px) {
+  .reel b {font-size:10.5px;line-height:1.12;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;
+    -webkit-line-clamp:2;overflow-wrap:anywhere;text-wrap:balance;padding:16px 3px 3px;background:linear-gradient(transparent,#100a09e8 45%)}
+}
+.meter {gap:10px;padding:0 10px;font:600 11px/1.2 Consolas,monospace;letter-spacing:.06em;
+  border:1px solid #684631;border-radius:5px;background:#0c0a0d;color:#f4c780;box-shadow:inset 0 2px 3px #000}
+.meter b {margin-right:auto;color:#fff0ce;font-weight:600;white-space:nowrap}
+.reveal {font:inherit;text-transform:uppercase;gap:3px;letter-spacing:0;color:var(--glint);padding:5px 3px}
+.reveal:enabled:hover {background:#4e3519}
+.handle,.handle:enabled:hover,.handle:disabled {
+  --pull:0;display:block;position:relative;padding:0;height:100%;touch-action:none;user-select:none;
+  background:transparent;opacity:1;cursor:grab
+}
+.handle:focus-visible {outline-color:var(--glint)}
+.handle:disabled {cursor:default}
+.handle[data-drag] {cursor:grabbing}
+.track,.shaft,.knob,.pull-word {position:absolute;display:block;left:50%;transform:translateX(-50%);pointer-events:none}
+.track {width:39%;height:82%;top:4%;border-radius:99px;border:3px solid transparent;
+  background:linear-gradient(90deg,#070408,#291810,#090607) padding-box,var(--brass) border-box;box-shadow:0 3px 6px #000b,inset 0 4px 5px #000}
+.shaft {bottom:19%;height:calc(59% - var(--pull)*57%);width:17%;border-radius:5px;
+  background:linear-gradient(90deg,#693e1a,#dda751 28%,#ffefb4 53%,#8c5428 88%);box-shadow:2px 4px 4px #000b}
+.knob {width:80%;aspect-ratio:1;top:calc(17% + var(--pull)*57%);transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(ellipse at 32% 21%,#fffbe0 0 4%,#ffe59370 10%,transparent 22%),
+    radial-gradient(circle at 36% 33%,#ff7a3a 2%,#fa3924 29%,#b40d16 57%,#690414 68%,#ff6b32 89%);
+  box-shadow:inset 0 -4px 6px #24000dc9,inset 1px 2px 2px #ffb879,0 6px 6px #000a,0 10px 14px #13010085}
+.pull-word {color:var(--gold);bottom:0;font:700 10px/1.6 "Segoe UI",sans-serif;letter-spacing:.16em;text-transform:uppercase}
+.cabinet[data-ready=false] .handle {filter:saturate(.45)}
+.lever-options {display:flex;justify-content:space-evenly;gap:8px}
+.lever-options label {width:auto;padding:5px 12px;font-size:13px;font-weight:550;gap:8px;cursor:pointer;order:0}
+.lever-options input {accent-color:var(--accent);width:16px;height:16px;margin:0}
+.lever-options label:has(:checked) {border-color:var(--accent);background:var(--tint);color:var(--ink)}
+@media(prefers-reduced-motion:no-preference){
+  .cabinet[data-spinning=true] .drum {animation:roll-reel var(--duration) cubic-bezier(.32,.05,.16,1) both}
+  .cabinet[data-spinning=true] .reel b {animation:settle var(--duration) ease both}
+  .cabinet[data-spinning=true] .marquee span {animation:chase .55s linear 3}
+  .cabinet[data-spinning=true] .knob {animation:throw-knob .63s cubic-bezier(.38,0,.34,1)}
+  .cabinet[data-spinning=true] .shaft {animation:throw-shaft .63s cubic-bezier(.38,0,.34,1)}
+  .handle:not([data-drag]) :is(.knob,.shaft) {transition:top .16s ease-out,height .16s ease-out}
+  @keyframes roll-reel {
+    0% {transform:translateY(-600%)} 18% {filter:blur(3px)}
+    73% {filter:blur(0)} 88% {transform:translateY(6%)} 95% {transform:translateY(-2%)} 100% {transform:translateY(0)}
+  }
+  @keyframes settle {0%,75% {opacity:0}100% {opacity:1}}
+  @keyframes chase {to {background-position-x:calc(50% + 26px)}}
+  @keyframes throw-knob {30% {top:74%}72% {top:12%}88% {top:20%}100% {top:17%}}
+  @keyframes throw-shaft {30% {height:2%}72% {height:64%}88% {height:56%}100% {height:59%}}
+}

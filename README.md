@@ -1,6 +1,6 @@
 # Basement Nodes
 
-**11 nodes for ComfyUI** · [Node list](#included-nodes) · [Install](#install) · [Loader wiring](#basement-loader) · [ID editor](#basement-node-id-editor)
+**14 nodes for ComfyUI** · [Node list](#included-nodes) · [Install](#install) · [Loader wiring](#basement-loader) · [ID editor](#basement-node-id-editor)
 
 **Using a model other than Krea 2?** Leave `preset` disconnected on **Basement Loader** and **BasementUI Sampler Control**. Skip **Basement Krea 2 Box References**. Choose encoders, VAEs and LoRAs that match your model.
 
@@ -36,10 +36,66 @@ Use the display names to search the canvas. The identifiers below them are the `
 | Node | What it does | Model and requirements |
 | --- | --- | --- |
 | Basement Scene Loader<br>`BasementSceneLoader` | Pick framing, camera angle, composition, lighting and scene in one node. Outputs a combined prompt plus camera, lighting and location text. | Any text prompt. Uses a folder of self-contained PNG cards. |
+| Basement Prompt Builder<br>`BasementPromptBuilder` | Join any number of strings in order, then optionally add a preset or typed text. | Any workflow that accepts a string. |
+| Basement Wildcard Lever<br>`BasementWildcardLever` | Pull to roll the Prompt Builders set to Lever in this workflow. | Wireless. No model required. |
+| Basement Preset Importer<br>`BasementPresetImporter` | Browse a folder and save a comment or a prompt preset from each image. | Works without a model. Accepts an optional caption from any STRING output. |
 | Basement Reference Image<br>`BasementReference` | Accepts an image upload. A slot may stay empty on a disabled lazy branch. | Any image workflow. Select an image before enabling the branch. |
 | Basement Krea 2 Box References<br>`BasementKrea2BoxReferences` | Guides two regions early in sampling using the two VAE-encoded references, fitted in drawing order. | **Krea 2 stills only.** Requires the correct 16-channel VAE, two boxes from KJNodes and the canvas dimensions. Guides appearance and placement. Likeness can vary. |
 
-Wire your scene and action text into **Basement Scene Loader**. Connect its first output to the text encoder. Click a row to browse. Each pick takes effect immediately. The power button pauses a selection and remembers it. Clear removes it from the current prompt. With every field off the incoming prompt passes through unchanged. Existing workflows with Basement Camera & Lighting or Basement Location still load.
+Wire your scene and action text into **Basement Scene Loader**. Use the first output on its own, or use the other three to assemble the text yourself. Combining both paths repeats the same descriptions.
+
+| Output | Text |
+| --- | --- |
+| `prompt` | Camera, lighting, incoming prompt, then location. With every pick off, the input passes through unchanged. |
+| `camera` | Framing + Camera angle + Composition |
+| `lighting` | Lighting |
+| `location` | Scene |
+
+Click a row to open the scrollable gallery. On desktop, drag the thumbnail size slider to see larger previews or more choices per row. The browser remembers the size independently of the workflow. Each pick takes effect immediately. The power button pauses a selection and remembers it. Clear removes it from the current prompt. Existing workflows with Basement Camera & Lighting or Basement Location still load.
+
+### Basement Prompt Builder
+
+Connect any **STRING** output to **String In**. A new socket appears below it. To insert text in a chain, connect the previous builder’s **String Out** to **String In**, then plug extra text into **String In 2**, **String In 3**, and so on. The builder reads the sockets from top to bottom and adds its own text or preset last. Unwired sockets are skipped. API exports use `string_in`, `string_in_2`, `string_in_3` and output slot 0 (`string_out`).
+
+Choose **Strings only** in the top preset menu to join the inputs and skip this block’s text, preset and wildcard. Choose **Restore previous selection** to bring it back. The **Off** power button bypasses the block and passes only the first input through. Select a picture from **Browse presets** or type directly. Each block keeps its own editable text in the workflow and API export, even if its original PNG moves. Editing this text leaves the shared preset alone.
+
+The separator goes between nonempty inputs and before the local text. Click **Period** or **Comma**, open **Separator** for Space, Line, Paragraph or None, or enter a custom delimiter in the adjacent field. Use `\n` for a line break, `\n\n` for a paragraph, and `\t` for a tab. The punctuation shortcuts respect complete sentences.
+
+Open **New preset → Library location → Change folder** on localhost. Browse on the ComfyUI machine or paste a full path to an existing folder, then click **Use folder**. The change applies to Prompt Builder, Scene Loader and Preset Importer on this server. It rescans the library without moving files or changing model and LoRA thumbnail paths. **Default folder** selects the built-in library. **Shared library** returns to the configured thumbnail folder when one exists. The path stays on the server, outside your workflow.
+
+The **Folder** or **Group** field selects where to save a single card inside that library. The default is `Prompt Library/Custom/<group>`. A custom PNG has a readable `Comment` plus the structured `BasementPrompt` field. Use **Import PNG card** for a shared preset, or **PNG comment** to build one from plain Comment or Description text. Different custom groups may reuse a name.
+
+The preview shows *incoming text* and **the part this block adds**. Edits to supported text fields update downstream builders and directly connected Preview as Text nodes. **Format Text** follows simple placeholders such as `{b} at {a}`, including wired fields inside nested subgraphs. Select a group to limit the gallery and arrows. Choose **All presets** to unlock it.
+
+Computed strings such as captions may need a run. **Pull text** rereads connected inputs and asks before queuing any required upstream nodes and temporary text previews. Those runs appear in ComfyUI history and may use GPU time or external services. The preview shows **Last result** for previously computed text. Pull again to refresh it, or run the workflow normally.
+
+### Basement Wildcard Lever
+
+Add the lever anywhere in the workflow. Pick a preset or group on each participating builder, then choose a mode.
+
+| Mode | Behavior |
+| --- | --- |
+| **Fixed** | Default. Keep the current text until you change it. |
+| **Lever** | Click or drag down the red handle to choose a different preset when possible. The result stays put between runs. |
+| **On run** | Pick a card from the group when the block executes. Click **Keep** after a run to make that result fixed. |
+
+Only enabled builders in **Lever** mode roll together. The lever reaches active nested subgraphs in the same workflow. Each participating builder gets a picture reel. Up to five appear at a time. Use the arrows beside **Wildcard** to see additional picks without rolling again. Paused blocks keep their selections. The handle also works with Enter or Space.
+
+- **Run after spin** queues the active workflow once when the reels stop. Leave it off to review your picks first.
+- **Blind spin** hides the new choices on the reels, builders and chain preview until you click **Reveal**. Workflow data, API exports, history and other preview nodes can still contain the actual text.
+
+Both switches start off when the lever loads. A manual roll needs the browser. An exported API prompt retains the rolled text. **On run** randomization works on the server and needs the same preset group there.
+
+### Basement Preset Importer
+
+Open ComfyUI on localhost in Edge or Chrome. Click **Choose folder**, grant access to the folder of images, and edit the text under a thumbnail. The gallery shows the direct contents of that folder. Use the disk button on the image to save. The two destinations can be switched independently.
+
+Existing comments and descriptions take priority. With no text, the importer looks for one matching model or LoRA in that folder. For example, `Ink.v2.preview.png` beside `Ink.v2.safetensors` starts with `Ink.v2.safetensors` as an editable draft. It reads filenames only. Missing or ambiguous matches leave the field empty. The **Process image** hint is never saved. **String Out** carries the filename as text. The destination must accept a string, and some loaders require the path relative to their model folder.
+
+- **Write file comments** updates the selected file in place without recompressing its pixels. It writes PNG Comment, JPEG COM, or a standalone WebP EXIF UserComment. Existing Basement PNG card text is kept in sync. Ambiguous metadata, animated WebP and WebP with other EXIF are protected. Switch off file comments to save a library copy instead.
+- **Save to Prompt Builder** creates a smaller PNG under **Custom** using the folder name as the default group. Replacing a managed custom preset archives its previous version. Browsers without write access can use the library copy option.
+
+Optionally connect a captioner's STRING output to **caption** and run it. Click the quote button on the matching picture to copy the latest draft, edit it, then save. Running the graph never writes these files. Folder access and unsaved drafts last only for the current node session. Check the text before sharing files because comments travel with the image.
 
 ### Scene library
 
@@ -109,6 +165,24 @@ The editor leaves the open canvas unchanged. Copies keep Live Preview and update
 The prebuilt browser extension is included. To rebuild after modifying `id-editor/` or `selectors/`, run `npm ci`, `npm test`, and `npm run build:ids` in the repository root.
 
 ## Local paths
+
+### Shared thumbnail folder
+
+To use numbered folders, put one absolute folder path in `ComfyUI/Basement/thumbnail_root.txt` without quotes. Create the folder first. `BASEMENT_THUMBNAIL_ROOT` overrides that file. The preset library follows this shared location until you choose a different one. The folder picker saves its choice in `ComfyUI/Basement/prompt_library.json` and detects existing numbered folders such as `Line 1`. Ordinary folders use the standard PNG card layout. `BASEMENT_VISUAL_ROOT` takes priority and makes the picker read-only. Model previews still use the shared folder.
+
+| Folder under the shared root | Used for |
+| --- | --- |
+| Line 1 | Camera Angle, Camera Framing, Composition and Lighting |
+| Line 2 | Scene presets and Themes covers |
+| Line 3 - Line 6 | Individual character and composition folders |
+| Line 7/Location | Locations grouped by setting |
+| diffusion_models and loras | Previews matching registered model names |
+
+Choose a numbered folder in **New preset** or **Preset Importer**. Empty custom folders appear as destinations. For pictures already in place, use **Write file comments** on a PNG, JPEG or WebP. A plain comment makes it a preset. An image without text stays out of the roll. The importer can only see the folder name, so check the destination when working with an external folder that has the same name as a library folder.
+
+Each numbered custom folder is an independent wildcard group. Choose its full path to roll it. The general **Custom** pool excludes these groups. The picker follows line numbers and the final string follows the wires. Use a **Line** separator on the first builder for each new line.
+
+Model previews use the registered relative filename with an image extension or a preview suffix. A first-level folder link can point to a registered model library. Missing shared previews fall back to the model's sibling image or LoRA Manager. Staged renders and model folders stay out of the prompt picker.
 
 **BasementUI Compare Sheet** defaults to `D:\Shared Outputs\ComfyUI\Compare\compare`. Choose a writable folder on your ComfyUI machine.
 

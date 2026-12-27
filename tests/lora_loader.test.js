@@ -5,7 +5,7 @@ import { api } from './comfy_api_stub.js';
 const fetchApi = api.fetchApi;
 
 import { addBasementLoras } from '../web/basement_lora_loader.js';
-import { normalizeEntries, mergeEntries, parseLoraText } from '../web/basement_lora_state.js';
+import { fetchPreview, normalizeEntries, mergeEntries, parseLoraText } from '../web/basement_lora_state.js';
 
 function createRack() {
   const node = {
@@ -28,6 +28,24 @@ describe('Basement LoRA Loader', () => {
     HTMLElement.prototype.scrollIntoView = vi.fn();
     fetchApi.mockReset();
     fetchApi.mockResolvedValue({ ok: true, json: async () => ({ success: true, preview_url: '/api/lm/previews?path=test.png', relative_paths: ['new.safetensors'] }) });
+  });
+  it('loads matching library art through the Comfy API without querying LoRA Manager', async () => {
+    fetchApi.mockResolvedValueOnce({ ok: true, json: async () => ({ available: true }) });
+    const name = 'Library\\drawing & ink.safetensors';
+    const encoded = encodeURIComponent(name);
+    expect(await fetchPreview(name)).toBe('/unet_thumbnails/thumb?kind=loras&size=384&name=' + encoded);
+    expect(fetchApi).toHaveBeenCalledTimes(1);
+    expect(fetchApi).toHaveBeenCalledWith('/basement/lora-thumbnail?name=' + encoded);
+  });
+  it('falls back to local LoRA Manager on a miss or unavailable thumbnail route', async () => {
+    for (const probe of [{ ok: true, json: async () => ({ available: false }) }, { ok: false }]) {
+      fetchApi.mockResolvedValueOnce(probe);
+      expect(await fetchPreview('ink.pt')).toBe(window.location.origin + '/api/lm/previews?path=test.png');
+      expect(fetchApi).toHaveBeenLastCalledWith('/lm/loras/preview-url?name=ink.pt');
+    }
+    fetchApi.mockRejectedValueOnce(new Error('offline'));
+    fetchApi.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, preview_url: 'https://example.org/x.png' }) });
+    expect(await fetchPreview('ink.pt')).toBeNull();
   });
   it('preserves disabled entries, zero CLIP strength, and independent serialization', () => {
     const { widget, root } = createRack();

@@ -29,8 +29,47 @@ def write_card(path, field="location", label="Beach", text="On a sandy shore.", 
 class SelectorTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(visual, "LIBRARY_CONFIG", self.root / "prompt_library.json"))
         self.enterContext(patch.dict(os.environ, BASEMENT_VISUAL_ROOT=str(self.root)))
         self.enterContext(patch.object(visual, "_cache", None))
+
+    def test_line_library_limits_reads_and_separates_choice_folders(self):
+        self.enterContext(patch.dict(os.environ, BASEMENT_VISUAL_ROOT="", BASEMENT_THUMBNAIL_ROOT=str(self.root)))
+        for folder in ("loras", "diffusion_models", "Basement Thumbnails", ".archive", "Basement Framing", "_old"):
+            write_card(self.root / folder / "Ignored.png")
+        groups = [f"Line 3 - Line 6/Characters/{version}/Male/Body/Hair Color" for version in ("SFW", "NSFW")]
+        for group in groups:
+            write_card(self.root / group / "Red.png", "custom", "Red", "Ginger", "Hair Color")
+        (self.root / "Line 2" / "Scene").mkdir(parents=True)
+        empty = self.root / groups[0] / "Unfinished.png"
+        Image.new("RGB", (32, 32)).save(empty)
+        cat = visual.load_catalog()
+        self.assertIn("Line 2/Scene", cat.folders)
+        self.assertCountEqual([i["group"] for i in cat.items], groups)
+        self.assertEqual(len(cat.uncaptioned), 1)
+        self.assertEqual(cat.warnings, [])
+        info = PngImagePlugin.PngInfo()
+        info.add_itxt("Comment", "Auburn hair.")
+        Image.new("RGB", (32, 32)).save(empty, pnginfo=info)
+        cat = visual.load_catalog()
+        self.assertFalse(cat.uncaptioned)
+        self.assertEqual(cat.choices["custom"][json.dumps([groups[0], "Unfinished"], separators=(",", ":"))],
+                         "Auburn hair.")
+        (self.root / "Line 10" / "Extra").mkdir(parents=True)
+        self.assertIn("Line 10/Extra", visual.load_catalog().folders)
+        self.assertLess(visual._folder_order("Line 7/Location"), visual._folder_order("Line 10/Extra"))
+
+    def test_line_comment_formats_and_override(self):
+        self.enterContext(patch.dict(os.environ, BASEMENT_VISUAL_ROOT="", BASEMENT_THUMBNAIL_ROOT=str(self.root)))
+        folder = self.root / "Line 1" / "Camera Framing"
+        folder.mkdir(parents=True)
+        exif = Image.Exif()
+        exif[0x8769] = {0x9286: b"UNICODE\0" + "A café.".encode("utf-16-be")}
+        Image.new("RGB", (24, 24)).save(folder / "Wide.webp", exif=exif)
+        self.assertEqual(visual.load_catalog().choices["framing"]["Wide"], "A café.")
+        with patch.dict(os.environ, BASEMENT_VISUAL_ROOT=str(self.root / "Elsewhere")):
+            self.assertFalse(visual.load_catalog().items)
+            self.assertFalse(visual.uses_lines(self.root))
 
     def test_inputs_and_exact_empty_passthrough(self):
         for node, fields in [

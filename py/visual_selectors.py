@@ -1,9 +1,10 @@
-"""Read-only native ComfyUI selectors for self-contained Basement PNG prompt cards."""
+"""Read-only ComfyUI selectors for Basement cards and numbered prompt folders."""
 
 import asyncio
 import hashlib
 import json
 import os
+import re
 import stat
 from io import BytesIO
 from pathlib import Path
@@ -14,16 +15,78 @@ from PIL import Image, PngImagePlugin
 
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[3] / "Basement" / "Prompt Library"
+THUMBNAIL_CONFIG = DEFAULT_ROOT.parent / "thumbnail_root.txt"
+LIBRARY_CONFIG = DEFAULT_ROOT.parent / "prompt_library.json"
+LINE_PATHS = {
+    "framing": "Line 1/Camera Framing", "camera_angle": "Line 1/Camera Angle",
+    "composition": "Line 1/Composition", "lighting": "Line 1/Lighting",
+    "theme": "Line 2/Themes", "location": "Line 7/Location",
+}
+_LINE = re.compile(r"Line \d+(?: - Line \d+)?")
+_FORMATS = {".png": "PNG", ".webp": "WEBP", ".jpg": "JPEG", ".jpeg": "JPEG"}
 CAMERA_FIELDS = ("framing", "camera_angle", "composition", "lighting")
 PROMPT_FIELDS = (*CAMERA_FIELDS, "location")
-CARD_FIELDS = (*PROMPT_FIELDS, "theme")
+CARD_FIELDS = (*PROMPT_FIELDS, "theme", "custom")
 CARD_KEY = "BasementPrompt"
 _LOCK = Lock()
 _cache = None
 
 
+def thumbnail_root():
+    value = os.environ.get("BASEMENT_THUMBNAIL_ROOT", "").strip()
+    if not value:
+        try:
+            value = THUMBNAIL_CONFIG.read_text(encoding="utf-8-sig").strip()
+        except FileNotFoundError:
+            return None
+    path = Path(value)
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("Use an absolute thumbnail root.")
+    return path
+
+
+def library_settings():
+    """Resolve the preset library independently of model thumbnail lookup."""
+    override = os.environ.get("BASEMENT_VISUAL_ROOT")
+    if override:
+        return Path(override), False, "environment"
+    try:
+        saved = json.loads(LIBRARY_CONFIG.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        saved = None
+    if saved is not None:
+        if saved == {"source": "default"}:
+            return DEFAULT_ROOT, False, "default"
+        if (not isinstance(saved, dict) or not isinstance(saved.get("path"), str)
+                or not isinstance(saved.get("numbered"), bool)):
+            raise ValueError("Invalid prompt library settings")
+        root = Path(saved["path"])
+        if not root.is_absolute() or root == root.parent or ".." in root.parts:
+            raise ValueError("Invalid prompt library folder")
+        return root, saved["numbered"], "custom"
+    shared = thumbnail_root()
+    return (shared, True, "shared") if shared else (DEFAULT_ROOT, False, "default")
+
+
 def library_root():
-    return Path(os.environ.get("BASEMENT_VISUAL_ROOT", DEFAULT_ROOT))
+    return library_settings()[0]
+
+
+def uses_lines(root):
+    configured, numbered, _ = library_settings()
+    return numbered and (root == configured or (root.parent.name == ".archive" and root.parent.parent == configured))
+
+
+def _folder_order(folder):
+    match = _LINE.fullmatch(folder.split("/", 1)[0])
+    return (int(match[0].split()[1]) if match else float("inf"), folder.casefold(), folder)
+
+
+def _line_field(folder):
+    for field, prefix in LINE_PATHS.items():
+        if folder.is_relative_to(prefix):
+            return field
+    return "custom"
 
 
 def parse_card(raw):
@@ -47,10 +110,19 @@ def parse_card(raw):
 def card_info(field, label, group, text):
     raw = json.dumps(dict(version=1, field=field, label=label, group=group, text=text),
                      ensure_ascii=False, separators=(",", ":"))
-    parse_card(raw)
+    card = parse_card(raw)
     info = PngImagePlugin.PngInfo()
     info.add_itxt(CARD_KEY, raw)
+    if field == "custom":
+        info.add_itxt("Comment", card["text"])
     return info
+
+
+def card_value(card):
+    # A pair keeps custom groups independent even when their names contain separators.
+    if card["field"] == "custom":
+        return json.dumps([card["group"], card["label"]], ensure_ascii=False, separators=(",", ":"))
+    return card["label"]
 
 
 def _linked(info):
@@ -72,8 +144,9 @@ def _signature(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def _scan(root):
+def _scan(root, folders=None):
     paths, warnings = {}, []
+    lines = uses_lines(root)
     pending = [root]
     while pending:
         directory = pending.pop()
@@ -86,7 +159,10 @@ def _scan(root):
         for path in entries:
             if path.name.startswith("."):
                 continue
+            if lines and directory == root and path.name != "Custom" and not _LINE.fullmatch(path.name):
+                continue  # Staged renders, archives and model mounts have their own readers.
             relative = path.relative_to(root)
+            in_line = lines and _LINE.fullmatch(relative.parts[0])
             try:
                 info = path.lstat()
             except OSError:
@@ -96,7 +172,10 @@ def _scan(root):
                 warnings.append(f"Skipped link: {relative.as_posix()}")
             elif stat.S_ISDIR(info.st_mode):
                 pending.append(path)
-            elif path.suffix.casefold() == ".png":
+                if (folders is not None and in_line and len(relative.parts) > 1
+                        and _line_field(relative) == "custom"):
+                    folders.add(relative.as_posix())
+            elif path.suffix.casefold() == ".png" or (in_line and path.suffix.casefold() in _FORMATS):
                 if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 16_000_000:
                     paths[relative] = _signature(info)
                 else:
@@ -104,8 +183,45 @@ def _scan(root):
     return paths, sorted(warnings)
 
 
-def _read(root, relative, signature, *, thumbnail=False):
-    if relative.anchor or ".." in relative.parts or relative.suffix.casefold() != ".png":
+def _line_card(image, relative, card):
+    folder = relative.parent
+    field = _line_field(folder)
+    if card and field != "custom":
+        return card
+    if card:
+        return dict(card, field="custom", group=folder.as_posix())
+    # A comment-only thumbnail is an explicit choice. Never infer a prompt from
+    # a bare filename, JSON workflow, or a file outside the numbered folders.
+    if image.format == "PNG":
+        values = [image.text.get("Comment"), image.text.get("Description")]
+    elif image.format == "JPEG":
+        values = [image.info.get("comment")]
+    else:
+        exif = image.getexif()
+        values = [exif.get_ifd(0x8769).get(0x9286) if 0x8769 in exif else None, exif.get(0x9286)]
+    for text in values:
+        if isinstance(text, bytes):
+            if text.startswith(b"UNICODE\0"):
+                text = text[8:].decode("utf-16" if text[8:10] in (b"\xff\xfe", b"\xfe\xff") else "utf-16-be")
+            else:
+                text = text.removeprefix(b"ASCII\0\0\0").decode("utf-8")
+        if isinstance(text, str) and text.strip():
+            break
+    else:
+        return None
+    text = text.strip()
+    if text.startswith(("{", "[")) or len(text) > 8000 or "\0" in text:
+        raise ValueError("Expected a plain-text thumbnail comment")
+    group = folder.as_posix() if field == "custom" else (
+        "General" if folder == Path(LINE_PATHS[field]) else folder.name)
+    if field == "theme":
+        group = relative.stem
+    return parse_card(json.dumps(dict(version=1, field=field, label=relative.stem, group=group, text=text)))
+
+
+def _read(root, relative, signature, *, thumbnail=False, lines=None):
+    fmt = _FORMATS.get(relative.suffix.casefold())
+    if relative.anchor or ".." in relative.parts or not fmt:
         raise ValueError("Invalid card path")
     path = root / relative
     _check_directory(path.parent)
@@ -116,13 +232,21 @@ def _read(root, relative, signature, *, thumbnail=False):
     with path.open("rb") as handle:
         if _signature(os.fstat(handle.fileno())) != signature:
             raise ValueError("Card changed")
-        with Image.open(handle, formats=("PNG",)) as image:
-            if image.width * image.height > 12_000_000 or image.is_animated:
-                raise ValueError("Expected a single small PNG")
-            raw = image.text.get(CARD_KEY)
-            if not isinstance(raw, PngImagePlugin.iTXt):
+        with Image.open(handle, formats=(fmt,)) as image:
+            if image.width * image.height > 12_000_000 or getattr(image, "is_animated", False):
+                raise ValueError("Expected a single small image")
+            raw = image.text.get(CARD_KEY) if fmt == "PNG" else None
+            if raw is not None and not isinstance(raw, PngImagePlugin.iTXt):
+                raise ValueError("Expected BasementPrompt iTXt")
+            card = parse_card(raw) if raw is not None else None
+            if lines is None:
+                lines = uses_lines(root)
+            if lines and _LINE.fullmatch(relative.parts[0]):
+                card = _line_card(image, relative, card)
+                if card is None and not thumbnail and root.parent.name != ".archive":
+                    return None
+            if not card:
                 raise ValueError("Missing BasementPrompt iTXt")
-            card = parse_card(raw)
             if not thumbnail:
                 return card
             pixels = image.convert("RGBA")
@@ -140,44 +264,54 @@ class Catalog:
         self.choices = {field: {"None": ""} for field in CARD_FIELDS}
         self.revisions = {}
         self.warnings = issues.copy()
+        self.uncaptioned = set()
+        lines = uses_lines(root)
         seen = set()
-        for path in sorted(signatures, key=lambda p: (p.as_posix().casefold(), p.as_posix())):
+        for path in sorted(signatures, key=lambda p: _folder_order(p.as_posix())):
             signature = signatures[path]
             if previous and previous.signatures.get(path) == signature:
                 card = previous.cards[path]
+                if path in previous.uncaptioned:
+                    self.uncaptioned.add(path)
             else:
                 try:
-                    card = _read(root, path, signature)
+                    card = _read(root, path, signature, lines=lines)
+                    if card is None:
+                        self.uncaptioned.add(path)
                 except (OSError, SyntaxError, ValueError, RecursionError, Image.DecompressionBombError):
                     card = None
             self.cards[path] = card
+            if path in self.uncaptioned:
+                continue
             if card is None:
                 self.warnings.append(f"Invalid prompt card: {path.as_posix()}")
                 continue
-            field, label = card["field"], card["label"]
-            key = field, label.casefold()
+            field, value = card["field"], card_value(card)
+            key = field, value.casefold()
             if key in seen:
                 self.warnings.append(f"Duplicate {field} label: {path.as_posix()}")
                 continue
             seen.add(key)
             thumb = hashlib.sha256(f"{path.as_posix()}:{signature}".encode()).hexdigest()
-            self.items.append(dict(card, value=label, thumb=thumb,
+            self.items.append(dict(card, value=value, thumb=thumb,
                                    folder=path.parent.as_posix() if path.parent.parts else ""))
             self.paths[thumb] = path
-            self.choices[field][label] = card["text"]
-            self.revisions[field, label] = thumb
+            self.choices[field][value] = card["text"]
+            self.revisions[field, value] = thumb
         self.skipped = sum(issue != "Prompt library unavailable" for issue in self.warnings)
 
 
 def load_catalog():
     global _cache
-    root = library_root()
     with _LOCK:
+        root = library_root()
         previous = _cache if _cache and _cache.root == root else None
-        signatures, issues = _scan(root)
-        if previous and previous.signatures == signatures and previous.issues == issues:
+        folders = set()
+        signatures, issues = _scan(root, folders)
+        if previous and previous.signatures == signatures and previous.issues == issues and previous.folders == folders:
             return previous
         _cache = Catalog(root, signatures, issues, previous)
+        _cache.folders = folders
         return _cache
 
 
@@ -290,8 +424,11 @@ async def visual_catalog(request):
     catalog = await asyncio.to_thread(load_catalog)
     # Do not publish the paths of ignored files, which may be unrelated to the library.
     warnings = sorted({warning.split(":", 1)[0] for warning in catalog.warnings})
-    return web.json_response(dict(items=catalog.items, warnings=warnings, skipped=catalog.skipped),
-                             headers={"Cache-Control": "private, no-cache"})
+    result = dict(items=catalog.items, warnings=warnings, skipped=catalog.skipped)
+    if uses_lines(catalog.root):
+        result.update(folders=sorted(catalog.folders, key=_folder_order),
+                      uncaptioned=len(catalog.uncaptioned))
+    return web.json_response(result, headers={"Cache-Control": "private, no-cache"})
 
 
 async def visual_thumbnail(request):

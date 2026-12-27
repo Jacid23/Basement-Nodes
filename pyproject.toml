@@ -1,7 +1,7 @@
 [project]
 name = "basement-nodes"
 version = "1.2.0"
-description = "ComfyUI nodes for scene selection, model and LoRA loading, live preview with node ID editing, reference inputs, sampling and image saving."
+description = "ComfyUI nodes for visual prompt building, scene selection, model and LoRA loading, live preview with node ID editing, reference inputs, sampling and image saving."
 requires-python = ">=3.11"
 dependencies = ["piexif"]
 

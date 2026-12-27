@@ -49,6 +49,15 @@ export async function fetchFolders() {
 }
 
 export async function fetchPreview(name) {
+  const encoded = encodeURIComponent(name);
+  try {
+    const probe = await api.fetchApi('/basement/lora-thumbnail?name=' + encoded);
+    if (probe.ok && (await probe.json()).available === true) {
+      return api.apiURL('/unet_thumbnails/thumb?kind=loras&size=384&name=' + encoded);
+    }
+  } catch {
+    // The server may still be running an older version of Basement Nodes.
+  }
   const response = await api.fetchApi(`/lm/loras/preview-url?name=${encodeURIComponent(name)}`);
   if (!response.ok) return null;
   const data = await response.json();

@@ -8,6 +8,7 @@ declare module '*scripts/app.js' {
       syncWorkflows?(): Promise<void>
     }}
     graphToPrompt(): Promise<{ output: import('./copies').Prompt }>
+    queuePrompt(position:number, batchCount:number):Promise<boolean|void>
   }
 }
 
