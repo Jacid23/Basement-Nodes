@@ -19,11 +19,21 @@ Restart ComfyUI and refresh the browser. Keep **one active copy**. Older install
 
 ComfyUI supplies PyTorch, NumPy, Pillow, safetensors and aiohttp. The pack adds `piexif`. Node.js is only needed to rebuild the frontend. ComfyUI-MultiGPU is optional.
 
+### Upgrading from 1.x to 2.0
+
+Version 2.0 adds **Prompt Builder**, **Preset Importer** and **Wildcard Lever**. Presets and thumbnails belong to your library and are excluded from the release. Use **Prompt Builder → New preset → Library location** to select an existing library on localhost.
+
+Three nodes were removed. Check older workflows before updating. Keep version **1.2.0** for graphs that still need them.
+
+| Removed node | How to migrate |
+| --- | --- |
+| Basement Diffusion Loader (Thumbnails + GPU) | Select the model, encoder and VAE in **Basement Loader** and reconnect the `MODEL` output. |
+| Basement Image Metadata | Drop the image onto **BasementUI Metadata Viewer** and reconnect the fields you need. The old `meta_info` and `raw_metadata` outputs have no direct equivalents. |
+| BasementUI Re-save Library | Keep 1.2.0 for batch re-saving. **Basement Image Saver** saves new images only. |
+
 ### Older workflows
 
 Older workflows can still use the Node ID Editor. For new workflows, open **Live Preview → Node IDs**.
-
-Use the combined **Basement Loader** to load diffusion weights. Drop an image into **BasementUI Metadata Viewer** to inspect its settings.
 
 For older workflows, six deprecated nodes are registered by default. Set `BASEMENT_LEGACY_NODES=1` before launch to show Model Picker, Story Loader, Scene Preset, Action Batcher, Scene Composer and Conditioning Preset in search. Set `BASEMENT_LEGACY_NODES=0` to disable them and their story and preset routes. Keep a copy of your old `presets/scenes` folder when changing installations.
 
