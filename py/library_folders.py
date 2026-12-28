@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from . import visual_selectors as visual
+from .safe_paths import child_path, configured_roots
 
 
 class FolderError(Exception):
@@ -24,6 +25,38 @@ def _path(raw):
             or (os.name == "nt" and str(folder).startswith(("\\\\?\\", "\\\\.\\")))):
         raise FolderError(400, "Enter a full folder path without parent references.")
     return folder
+
+
+def _shared_root():
+    try:
+        shared = visual.thumbnail_root()
+    except (ValueError, OSError):
+        return None
+    return shared if shared and shared != shared.parent else None
+
+
+def _roots():
+    roots = [visual.DEFAULT_ROOT, _shared_root(), *configured_roots("libraries")]
+    current, _, source = visual.library_settings()
+    if source == "custom":
+        # Keep an existing selection usable without granting access to its parent.
+        roots.append(current)
+    return tuple(dict.fromkeys(root for root in roots if root and root != root.parent))
+
+
+def _authorized(raw, roots):
+    folder = _path(raw)
+    if any(part.casefold() == ".archive" for part in folder.parts):
+        raise FolderError(400, "Choose a library outside archives.")
+    # Match against server-owned paths before doing any filesystem lookups.
+    for root in roots:
+        if folder.is_relative_to(root):
+            try:
+                return child_path(root, folder.relative_to(root))
+            except (OSError, ValueError) as exc:
+                raise FolderError(400, "Choose a library folder without links or invalid names.") from exc
+    raise FolderError(403, "Choose an allowed library or add its folder to the libraries list "
+                           "in ComfyUI/config/basement_paths.json on the server.")
 
 
 def _entries(folder):
@@ -44,12 +77,12 @@ def _entries(folder):
 
 
 def _browse(raw):
-    if raw == "" and os.name == "nt":
-        drives = os.listdrives() if hasattr(os, "listdrives") else [
-            letter + ":\\" for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(letter + ":\\")]
-        return dict(ok=True, path="", parent=None, folders=[dict(name=d, path=d) for d in drives])
-    folder = _path("/" if raw == "" else raw)
-    parent = str(folder.parent) if folder != folder.parent else ("" if os.name == "nt" else None)
+    roots = _roots()
+    if raw == "":
+        return dict(ok=True, path="", parent=None,
+                    folders=[dict(name=str(root), path=str(root)) for root in roots])
+    folder = _authorized(raw, roots)
+    parent = str(folder.parent) if any(folder.parent.is_relative_to(root) for root in roots) else ""
     folders = [dict(name=name, path=str(folder / name))
                for name in sorted(_entries(folder), key=str.casefold)]
     return dict(ok=True, path=str(folder), parent=parent, folders=folders)
@@ -62,10 +95,7 @@ def _status():
         available = True
     except (ValueError, OSError):
         available = False
-    try:
-        shared = visual.thumbnail_root()
-    except (ValueError, OSError):
-        shared = None
+    shared = _shared_root()
     return dict(ok=True, path=str(root), numbered=numbered, source=source, available=available,
                 defaultPath=str(visual.DEFAULT_ROOT), sharedPath=str(shared) if shared else "")
 
@@ -107,13 +137,11 @@ def manage(data):
     if action == "browse":
         return _browse(data["path"])
     if action == "use":
-        folder = _path(data["path"])
-        if folder == folder.parent or ".archive" in folder.parts:
-            raise FolderError(400, "Choose a library folder inside a drive, outside archives.")
+        folder = _authorized(data["path"], _roots())
         numbered = any(visual._LINE.fullmatch(name) for name in _entries(folder))
         settings = dict(path=str(folder), numbered=numbered)
     elif action == "shared":
-        shared = visual.thumbnail_root()
+        shared = _shared_root()
         if shared is None:
             raise FolderError(400, "No shared thumbnail folder is configured.")
         visual._check_directory(shared)

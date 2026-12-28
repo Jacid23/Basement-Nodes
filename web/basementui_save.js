@@ -19,7 +19,9 @@ const FOLDER_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"
 // ---------------------------------------------------------------- explorer
 
 async function listFolders(path) {
-    const response = await api.fetchApi(`/basementui/browse?path=${encodeURIComponent(path || "")}`);
+    const response = await api.fetchApi(`/basementui/browse?path=${encodeURIComponent(path || "")}`, {
+        headers: { "X-Basement-Scene": "1" },
+    });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     return data;
@@ -27,7 +29,8 @@ async function listFolders(path) {
 
 function joinPath(base, name) {
     if (!base) return name;
-    return base.endsWith("\\") || base.endsWith("/") ? base + name : `${base}\\${name}`;
+    const separator = base.includes("\\") ? "\\" : "/";
+    return base.endsWith(separator) ? base + name : base + separator + name;
 }
 
 function openFolderExplorer(startPath, onPick) {
@@ -41,33 +44,43 @@ function openFolderExplorer(startPath, onPick) {
     const pathRow = document.createElement("div");
     pathRow.style.cssText = "display:flex;gap:6px;";
     const pathInput = document.createElement("input");
+    pathInput.setAttribute("aria-label", "Output folder path");
     pathInput.style.cssText = "flex:1;padding:6px 8px;border:1px solid #555;border-radius:6px;background:#111;color:#eee;font-family:monospace;";
     const goButton = button("Go");
     pathRow.append(pathInput, goButton);
     const list = document.createElement("div");
     list.style.cssText = "flex:1;overflow:auto;border:1px solid #444;border-radius:6px;background:#141414;";
     const status = document.createElement("div");
+    status.setAttribute("role", "status");
     status.style.cssText = "min-height:16px;color:#e88;font-size:12px;";
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:8px;justify-content:flex-end;";
-    const drivesButton = button("Drives");
+    const rootsButton = button("Output folders");
     const upButton = button("Up");
     const newButton = button("New folder here…");
     const cancelButton = button("Cancel");
     const pickButton = button("Use this folder", true);
-    actions.append(drivesButton, upButton, newButton, cancelButton, pickButton);
+    actions.append(rootsButton, upButton, newButton, cancelButton, pickButton);
     panel.append(title, pathRow, list, status, actions);
     overlay.append(panel);
     document.body.append(overlay);
 
     let current = { path: "", parent: null, folders: [] };
+    let navigation = 0;
     const close = () => overlay.remove();
 
-    async function show(path) {
+    async function show(path, initial = false) {
+        const request = ++navigation;
+        pickButton.disabled = newButton.disabled = true;
         status.textContent = "";
         try {
-            current = await listFolders(path);
+            const result = await listFolders(path);
+            if (request !== navigation) return;
+            current = result;
         } catch (error) {
+            if (request !== navigation) return;
+            if (initial && path) return show("");
+            pathInput.value = current.path;
             status.textContent = String(error.message || error);
             return;
         }
@@ -94,8 +107,12 @@ function openFolderExplorer(startPath, onPick) {
     }
 
     goButton.onclick = () => show(pathInput.value.trim());
+    pathInput.oninput = () => {
+        navigation++;
+        pickButton.disabled = newButton.disabled = true;
+    };
     pathInput.onkeydown = (event) => { if (event.key === "Enter") show(pathInput.value.trim()); };
-    drivesButton.onclick = () => show("");
+    rootsButton.onclick = () => show("");
     upButton.onclick = () => show(current.parent ?? "");
     newButton.onclick = () => {
         const name = prompt("New folder name (created when the node saves):");
@@ -104,7 +121,7 @@ function openFolderExplorer(startPath, onPick) {
     cancelButton.onclick = close;
     pickButton.onclick = () => { if (current.path) { onPick(current.path); close(); } };
     overlay.onclick = (event) => { if (event.target === overlay) close(); };
-    show(startPath || "").catch(() => show(""));
+    show(startPath || "", true);
 }
 
 function button(label, primary = false) {
@@ -120,19 +137,23 @@ async function refreshCategories(node) {
     const library = node.widgets?.find((w) => w.name === "save_folder");
     const category = node.widgets?.find((w) => w.name === "category");
     if (!library || !category) return;
+    const folder = library.value || "";
+    // A saved category may belong to a new folder that has no images yet.
+    const update = (items) => {
+        const names = new Set(items);
+        if (category.value) names.add(category.value);
+        names.delete("Uncategorized");
+        category.options.values = ["Uncategorized", ...Array.from(names).sort((a, b) => a.localeCompare(b))];
+    };
+    update([]);
     try {
-        const response = await api.fetchApi(`/basementui/categories?root=${encodeURIComponent(library.value || "")}`);
+        const response = await api.fetchApi(`/basementui/categories?root=${encodeURIComponent(folder)}`, {
+            headers: { "X-Basement-Scene": "1" },
+        });
+        if (!response.ok) return;
         const { categories } = await response.json();
-        if (Array.isArray(categories) && categories.length) {
-            // Add the save folder's folders to the library list loaded with the
-            // node; never replace it (an empty save folder would leave only
-            // "Uncategorized").
-            if (!category.__startupValues) category.__startupValues = [...(category.options.values || [])];
-            const merged = [...category.__startupValues];
-            for (const item of categories) if (!merged.includes(item)) merged.push(item);
-            const [first, ...rest] = merged.includes("Uncategorized") ? ["Uncategorized", ...merged.filter((item) => item !== "Uncategorized")] : merged;
-            category.options.values = [first, ...rest.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
-            if (!category.options.values.includes(category.value)) category.value = category.options.values[0];
+        if ((library.value || "") === folder && Array.isArray(categories)) {
+            update(categories);
             node.setDirtyCanvas?.(true, true);
         }
     } catch (error) {

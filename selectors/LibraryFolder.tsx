@@ -107,11 +107,11 @@ export function LibraryFolder({count,disabled,open,setOpen,onSwitch}:Props) {
       <p>Changes the preset library for all builders and scene selectors on this ComfyUI server. Files stay where they are.</p>
     </div>
     <div className="folder-path">
-      <button type="button" aria-label="Show drives" title="Show drives" disabled={!!busy} onClick={()=>browse('')}><HardDrive size={17}/></button>
+      <button type="button" aria-label="Show allowed libraries" title="Show allowed libraries" disabled={!!busy} onClick={()=>browse('')}><HardDrive size={17}/></button>
       <button type="button" aria-label="Parent folder" title="Parent folder" disabled={!!busy || directory?.parent==null}
         onClick={()=>browse(directory?.parent ?? '')}><ArrowUp size={17}/></button>
       <input aria-label="Library path" ref={input} type="text" spellCheck={false} autoComplete="off"
-        placeholder="Paste a full folder or network path" value={path} readOnly={!!busy}
+        placeholder="Paste an approved library path" value={path} readOnly={!!busy}
         onChange={e=>{setPath(e.currentTarget.value);setError('')}}
         onKeyDown={e=>{if (e.key==='Enter' && !e.nativeEvent.isComposing) {e.preventDefault();if (!busy) browse(path)}}}/>
       <button type="button" disabled={!!busy} onClick={()=>browse(path)}>Browse</button>

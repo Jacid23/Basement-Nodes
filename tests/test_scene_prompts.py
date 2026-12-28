@@ -9,9 +9,10 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parents[1]))
-spec = importlib.util.spec_from_file_location("scene_prompts_test", ROOT / "py" / "scene_prompts.py")
-scene = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(scene)
+package = types.ModuleType("scene_prompts_test")
+package.__path__ = [str(ROOT / "py")]
+with patch.dict(sys.modules, scene_prompts_test=package):
+    scene = importlib.import_module("scene_prompts_test.scene_prompts")
 
 
 def preset(name, lora="None", strength=1):
@@ -157,11 +158,19 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(result.ui["scene_preview"], ["a", "b"])
 
     def test_stack_resolves_exact_subfolder_before_lora_manager(self):
-        with patch.object(scene.folder_paths, "get_full_path_or_raise", return_value="S:/loras/subfolder/alice.safetensors") as resolve:
+        with patch.object(scene, "lora_names", return_value=["subfolder/alice.safetensors"]), \
+                patch.object(scene.folder_paths, "get_full_path_or_raise", return_value="S:/loras/subfolder/alice.safetensors") as resolve:
             result = scene.BasementSceneComposer.execute(character_a=preset("Alice", "subfolder/alice.safetensors"),
                 pairing="matching rows", output_mode="all prompts in one run", index=0, prepend="", middle="", postpend="")
             resolve.assert_called_once_with("loras", "subfolder/alice.safetensors")
             self.assertEqual(result.result[1], [("S:/loras/subfolder/alice.safetensors", 1, 1)])
+
+    def test_stack_rejects_unlisted_lora_before_lookup(self):
+        with patch.object(scene, "lora_names", return_value=[]), \
+                patch.object(scene.folder_paths, "get_full_path_or_raise") as resolve:
+            with self.assertRaisesRegex(ValueError, "registered LoRA"):
+                scene.resolve_lora("unlisted.safetensors")
+            resolve.assert_not_called()
 
     def test_example_links_and_preview(self):
         workflow = json.loads((ROOT / "examples" / "scene-prompts.json").read_text(encoding="utf-8"))

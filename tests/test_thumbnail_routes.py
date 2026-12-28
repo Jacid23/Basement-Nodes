@@ -21,7 +21,8 @@ class ThumbnailRouteTests(unittest.IsolatedAsyncioTestCase):
         self.weights = {}
         self.name = "models/ink.safetensors"
         self.lookup = Mock(side_effect=lambda kind, name: self.weights.get((kind, Path(name))))
-        folders = SimpleNamespace(get_full_path=self.lookup, supported_pt_extensions={".safetensors"})
+        folders = SimpleNamespace(get_full_path=self.lookup, supported_pt_extensions={".safetensors"},
+                                  get_folder_paths=lambda kind: [self.base / kind])
         routes = web.RouteTableDef()
         server = SimpleNamespace(PromptServer=SimpleNamespace(instance=SimpleNamespace(routes=routes)))
         package = "test_thumbnail_nodes"
@@ -90,3 +91,23 @@ class ThumbnailRouteTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs(self.nodes.logger, level="WARNING"):
             self.assertEqual((await self.request(kind="loras")).status, 404)
         self.assertFalse(self.nodes.CACHE_DIR.exists())
+
+    async def test_quantization_uses_only_registered_weights(self):
+        route = "/unet_thumbnails/quant"
+        self.register("diffusion_models")
+        self.nodes.model_quantization.return_value = "FP8"
+        self.assertEqual(json.loads((await self.request(route)).body)["quantization"], "FP8")
+        self.assertEqual((await self.request(route, name="other.txt")).status, 404)
+        self.lookup.side_effect = None
+        other = self.base / "elsewhere" / "ink.safetensors"
+        other.parent.mkdir()
+        other.touch()
+        self.lookup.return_value = str(other)
+        self.assertEqual((await self.request(route)).status, 404)
+        self.nodes.model_quantization.assert_called_once()
+
+    async def test_metadata_errors_do_not_return_paths(self):
+        self.nodes.viewer_image.side_effect = ValueError(str(self.base))
+        response = await self.request("/basementui/image-metadata", image="sample.png")
+        self.assertEqual(response.status, 400)
+        self.assertNotIn(str(self.base), json.loads(response.body)["error"])

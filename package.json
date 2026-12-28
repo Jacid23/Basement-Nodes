@@ -1,6 +1,6 @@
 {
   "name": "basement-nodes",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "scripts": {
     "build:ids": "tsc -p id-editor && vite build --config id-editor/vite.config.mjs",

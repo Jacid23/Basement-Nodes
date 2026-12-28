@@ -24,6 +24,8 @@
 import hashlib
 import os
 import re
+import stat
+from pathlib import Path
 
 STORY_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Adventure")
 
@@ -32,15 +34,43 @@ ASPECT_RATIOS = ["1:1", "1:2", "3:5", "5:3", "2:1", "3:1", "1:3", "9:16", "16:9"
                  "3:4", "4:3", "2:3", "3:2", "9:21", "21:9"]
 
 _SHOT = re.compile(r"^### (\d+)\. (.+?)\s*\n\*\*Aspect ratio:\*\* (\S+).*?\n((?:>.*\n?)+)", re.M)
-_STORY_FILE = re.compile(r"^\d+.*\.md$", re.I)
+_STORY_FILE = re.compile(r'\d+[^<>:"/\\|?*\x00-\x1f]*\.md', re.I)
 
 
-def story_files(folder=STORY_DIR):
+def _story_files(folder):
+    # Accept only numbered, regular Markdown files directly in the story folder.
+    # Match against directory entries so a request never supplies a path to open.
+    with os.scandir(STORY_DIR if folder is None else folder) as entries:
+        for item in entries:
+            if not _STORY_FILE.fullmatch(item.name):
+                continue
+            path = Path(item.path)
+            try:
+                info = path.lstat()
+            except OSError:
+                continue
+            linked = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            if stat.S_ISREG(info.st_mode) and not linked and info.st_nlink <= 1:
+                yield path
+
+
+def story_files(folder=None):
     try:
-        names = os.listdir(folder)
+        return sorted(item.name for item in _story_files(folder))
     except OSError:
         return []
-    return sorted(n for n in names if _STORY_FILE.match(n) and not n.startswith("_"))
+
+
+def _story_bytes(story, folder=None):
+    if not isinstance(story, str) or not _STORY_FILE.fullmatch(story):
+        raise ValueError("Choose a numbered Markdown story from the list.")
+    try:
+        for item in _story_files(folder):
+            if item.name == story:
+                return item.read_bytes()
+    except OSError:
+        raise FileNotFoundError("The selected story is unavailable.") from None
+    raise FileNotFoundError("The selected story was not found.")
 
 
 def parse_story(text):
@@ -89,13 +119,9 @@ def safe_name(text):
     return re.sub(r"\s+", " ", re.sub(r"[^\w\- ]", "", text)).strip()
 
 
-def load_shots(story, shots, folder=STORY_DIR):
+def load_shots(story, shots, folder=None):
     """Parse a story file and return the chosen shots, with clear errors."""
-    path = os.path.join(folder, story)
-    if not os.path.isfile(path):
-        raise FileNotFoundError(f"Story file not found: {path}")
-    with open(path, encoding="utf-8") as handle:
-        all_shots = parse_story(handle.read())
+    all_shots = parse_story(_story_bytes(story, folder).decode("utf-8"))
     if not all_shots:
         raise ValueError(f"No shots found in {story}. Each shot needs a '### N. Title' heading, an '**Aspect ratio:**' line and a > prompt block.")
     return pick_shots(all_shots, shots)
@@ -129,7 +155,7 @@ class BasementStoryLoader:
         files = story_files() or ["(no stories found)"]
         return {
             "required": {
-                "story": (files, {"tooltip": f"Story files named 'NN - Title.md' in {STORY_DIR}. Press R in ComfyUI to refresh the list."}),
+                "story": (files, {"tooltip": "Story files named 'NN - Title.md' in Documents/Adventure. Press R in ComfyUI to refresh the list."}),
                 "batch_size": ("INT", {"default": 4, "min": 1, "max": 64, "tooltip": "Images per shot, rendered together in one batch. Wire the batch_size output to the latent's batch size."}),
                 "shots": ("STRING", {"default": "", "tooltip": "Only these shots, e.g. '3, 8, 13' or '1-5'. Blank runs every shot."}),
                 "run": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFF,
@@ -144,16 +170,14 @@ class BasementStoryLoader:
     @classmethod
     def IS_CHANGED(cls, story, batch_size, shots, run):
         # Re-read when the file is edited, even if the widgets didn't change.
-        path = os.path.join(STORY_DIR, story)
         try:
-            with open(path, "rb") as handle:
-                digest = hashlib.sha256(handle.read()).hexdigest()
-        except OSError:
+            digest = hashlib.sha256(_story_bytes(story)).hexdigest()
+        except (OSError, ValueError):
             digest = ""
         return f"{digest}|{batch_size}|{shots}|{run}"
 
-    def load(self, story, batch_size, shots, run, folder=STORY_DIR):
-        chosen = load_shots(story, shots, folder)
+    def load(self, story, batch_size, shots, run):
+        chosen = load_shots(story, shots)
         total = len(chosen)
         position = run % total
         shot = chosen[position]

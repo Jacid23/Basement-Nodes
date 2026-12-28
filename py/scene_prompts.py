@@ -12,6 +12,7 @@ from pathlib import Path
 
 import folder_paths
 from comfy_api.latest import io
+from .safe_paths import child_path
 
 LIBRARY = Path(__file__).resolve().parent.parent / "presets" / "scenes"
 Ingredient = io.Custom("BASEMENT_SCENE_PRESET")
@@ -44,6 +45,8 @@ def lora_names():
 
 
 def resolve_lora(name):
+    if name not in lora_names():
+        raise ValueError("Choose a registered LoRA.")
     return folder_paths.get_full_path_or_raise(lora_category(), name)
 
 
@@ -62,10 +65,12 @@ def validate_preset(data):
         raise ValueError("LoRA strengths must be finite numbers.")
     thumbnail = str(data.get("thumbnail", ""))
     if thumbnail:
-        root = Path(folder_paths.get_input_directory()).resolve()
-        path = (root / thumbnail).resolve()
-        if not path.is_relative_to(root):
-            raise ValueError("Thumbnail must be inside ComfyUI's input folder.")
+        try:
+            path = child_path(folder_paths.get_input_directory(), thumbnail)
+            if path.suffix.lower() not in (".png", ".jpeg", ".jpg", ".webp", ".gif"):
+                raise ValueError
+        except ValueError:
+            raise ValueError("Use an image inside ComfyUI's input folder.") from None
     return dict(preset_name=name, kind=category, description=str(data.get("description", "")),
                 lora_name=lora, strength_model=strengths[0], strength_clip=strengths[1], thumbnail=thumbnail)
 
@@ -77,7 +82,7 @@ def preset_id(data):
 def save_preset(data):
     data = validate_preset(data)
     LIBRARY.mkdir(parents=True, exist_ok=True)
-    destination = LIBRARY / (preset_id(data) + ".json")
+    destination = child_path(LIBRARY, preset_id(data) + ".json")
     fd, temporary = tempfile.mkstemp(dir=LIBRARY, suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -93,7 +98,7 @@ def read_library():
     items = []
     for path in sorted(LIBRARY.glob("*.json")):
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(child_path(LIBRARY, path.name).read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 items.append(data)
         except (OSError, ValueError):
@@ -222,6 +227,7 @@ class BasementSceneComposer(io.ComfyNode):
 def register_routes():
     from aiohttp import web
     from server import PromptServer
+    from .scene_cards import _local
 
     @PromptServer.instance.routes.post("/basement/scene-preview")
     async def scene_preview(request):
@@ -239,10 +245,14 @@ def register_routes():
 
     @PromptServer.instance.routes.post("/basement/scene-presets")
     async def put_preset(request):
+        if not _local(request):
+            return web.json_response({"error": "Save presets from localhost."}, status=403)
         try:
             data = await request.json()
             if not isinstance(data, dict):
                 raise ValueError("Expected preset fields.")
             return web.json_response(save_preset(data))
-        except (ValueError, TypeError, OSError) as error:
+        except OSError:
+            return web.json_response({"error": "Unable to save the preset."}, status=400)
+        except (ValueError, TypeError) as error:
             return web.json_response({"error": str(error)}, status=400)

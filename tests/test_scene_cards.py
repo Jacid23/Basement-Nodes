@@ -1,5 +1,6 @@
 import asyncio
 import importlib
+import json
 import os
 import sys
 import tempfile
@@ -70,9 +71,15 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
             form.add_field(name, value)
         return await self.post("import", status, data=form)
 
-    def configure_library(self):
+    def configure_library(self, *, approve_root=True):
         os.environ.pop("BASEMENT_VISUAL_ROOT", None)
         os.environ.pop("BASEMENT_THUMBNAIL_ROOT", None)
+        self.enterContext(patch.dict(sys.modules, folder_paths=types.SimpleNamespace(base_path=self.tmp)))
+        if approve_root:
+            config = self.tmp / "config" / "basement_paths.json"
+            config.parent.mkdir()
+            config.write_text(json.dumps(dict(libraries=[str(self.root)], outputs=[str(self.tmp / "Output")])),
+                              encoding="utf-8")
         self.shared = self.tmp / "Shared"
         (self.shared / "Line 1").mkdir(parents=True)
         visual.THUMBNAIL_CONFIG.write_text(str(self.shared) + "\n", encoding="utf-8")
@@ -128,7 +135,7 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
         (self.root / "ignore.txt").write_text("not a folder", encoding="utf-8")
         listing = await self.library("browse", self.root)
         self.assertEqual(listing["path"], str(self.root))
-        self.assertEqual(listing["parent"], str(self.tmp))
+        self.assertEqual(listing["parent"], "")
         self.assertCountEqual(listing["folders"], [
             {"name": name, "path": str(self.root / name)} for name in ("Line 1", "Other")
         ])
@@ -141,6 +148,42 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(visual.load_catalog().items, [item])
         self.assertEqual(visual.thumbnail_root(), self.shared)
 
+    async def test_library_browser_exposes_only_approved_roots_and_their_children(self):
+        self.configure_library()
+        child = self.root / "Scenes"
+        child.mkdir(parents=True)
+        listing = await self.library("browse", "")
+        self.assertIsNone(listing["parent"])
+        self.assertEqual(listing["path"], "")
+        self.assertCountEqual([entry["path"] for entry in listing["folders"]],
+                              list(map(str, (visual.DEFAULT_ROOT, self.shared, self.root))))
+        self.assertEqual((await self.library("browse", child))["parent"], str(self.root))
+        self.assertEqual((await self.library("use", child))["path"], str(child))
+        saved = visual.LIBRARY_CONFIG.read_bytes()
+        output = self.tmp / "Output"
+        output.mkdir()
+        for action in ("browse", "use"):
+            for path in (self.tmp, output):
+                with self.subTest(action=action, path=path):
+                    result = await self.library(action, path, 403)
+                    self.assertIn("basement_paths.json", result["error"])
+        self.assertEqual(visual.LIBRARY_CONFIG.read_bytes(), saved)
+
+    async def test_library_existing_custom_selection_grants_only_its_own_subtree(self):
+        self.configure_library(approve_root=False)
+        current = self.tmp / "Saved"
+        child = current / "Landscapes"
+        child.mkdir(parents=True)
+        visual.LIBRARY_CONFIG.parent.mkdir()
+        visual.LIBRARY_CONFIG.write_text(json.dumps(dict(path=str(current), numbered=False)), encoding="utf-8")
+        self.assertEqual((await self.library())["path"], str(current))
+        self.assertIn(str(current), [entry["path"] for entry in (await self.library("browse", ""))["folders"]])
+        self.assertEqual((await self.library("browse", current))["parent"], "")
+        await self.library("use", current.parent, 403)
+        self.assertEqual((await self.library("use", child))["path"], str(child))
+        await self.library("browse", current, 403)
+        self.assertEqual((await self.library("browse", child))["parent"], "")
+
     async def test_library_invalid_paths_and_unauthorized_access_leave_selection_unchanged(self):
         self.configure_library()
         self.root.mkdir()
@@ -149,11 +192,13 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
             response = await self.client.post(URL + "library", headers={"Origin": self.headers["Origin"]},
                                               json={"action": action, "path": str(self.root)})
             self.assertEqual(response.status, 403)
-        for path in (None, "relative", self.tmp / "Missing", visual.THUMBNAIL_CONFIG):
+        file = self.root / "notes.txt"
+        file.touch()
+        for path in (None, "relative", self.root / "Missing", file):
             with self.subTest(path=path):
                 await self.library("use", path, 400)
         self.assertEqual(await self.library(), initial)
-        self.assertFalse((self.tmp / "Missing").exists())
+        self.assertFalse((self.root / "Missing").exists())
 
     async def test_library_environment_override_blocks_all_switches(self):
         self.configure_library()
@@ -164,6 +209,7 @@ class SceneCardTests(unittest.IsolatedAsyncioTestCase):
             override = await self.library()
             self.assertEqual(override["source"], "environment")
             self.assertEqual(override["path"], str(self.shared))
+            await self.library("browse", "", 409)
             for action in ("use", "default", "shared"):
                 await self.library(action, self.root if action == "use" else None, 409)
         self.assertEqual(visual.LIBRARY_CONFIG.read_bytes(), saved)

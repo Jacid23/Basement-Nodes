@@ -1,4 +1,5 @@
 .github/
+AGENTS.md
 .gitignore
 .comfyignore
 tests/

@@ -6,6 +6,7 @@ export default {
   resolve: { alias: {
     '../../scripts/app.js': fileURLToPath(new URL('./comfy_app_stub.js', import.meta.url)),
     '../../scripts/api.js': fileURLToPath(new URL('./comfy_api_stub.js', import.meta.url)),
+    '../../scripts/widgets.js': fileURLToPath(new URL('./comfy_widgets_stub.js', import.meta.url)),
   } },
   test: { environment: 'jsdom', include: ['tests/*.test.js'], pool: 'forks', poolOptions: { forks: { singleFork: true } } },
 };

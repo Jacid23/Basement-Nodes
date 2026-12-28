@@ -88,10 +88,9 @@ class RecipeReaderTests(unittest.TestCase):
             info = PngImagePlugin.PngInfo()
             info.add_text('prompt', json.dumps(self.graph()))
             Image.new('RGB', (64, 96)).save(path, pnginfo=info)
-            with patch.object(self.save.folder_paths, 'get_annotated_filepath', return_value=str(path)), \
-                    patch.object(self.save.folder_paths, 'exists_annotated_filepath', return_value=True), \
+            with patch.object(self.save.folder_paths, 'get_input_directory', return_value=folder), \
                     patch.object(self.module.shutil, 'which', return_value=None), \
-                    patch.object(self.module.Path, 'is_file', return_value=False):
+                    patch.dict(self.module.os.environ, LOCALAPPDATA=folder):
                 result = self.save.BasementUIMetaViewer().show(image='recipe.png')
             meta = json.loads(result['ui']['basementui_meta'][0])
             self.assertEqual(meta['fields']['model'], 'model.safetensors')
@@ -159,7 +158,8 @@ class RecipeReaderTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
 
     def test_missing_file_does_not_invoke_reader(self):
-        with patch.object(self.module.folder_paths, 'exists_annotated_filepath', return_value=False), \
+        with tempfile.TemporaryDirectory() as root, \
+                patch.object(self.module.folder_paths, 'get_input_directory', return_value=root), \
                 patch.object(self.module, 'read_recipe') as read:
             with self.assertRaises(ValueError):
                 self.module.viewer_image('missing.png')
@@ -179,9 +179,7 @@ class RecipeReaderTests(unittest.TestCase):
                 image = Image.new('RGB', (64, 96))
                 kwargs = {'pnginfo': info} if extension == 'png' else {'exif': self.save._exif('a fox\nSteps: 4, Seed: 0, Model: old_model, Base model: Flux, Lora: example x0.5')}
                 image.save(path, **kwargs)
-                with patch.object(self.module.folder_paths, 'get_annotated_filepath', return_value=str(path)), \
-                        patch.object(self.module.folder_paths, 'exists_annotated_filepath', return_value=True), \
-                        patch.object(self.module.folder_paths, 'annotated_filepath', return_value=(path.name, root)):
+                with patch.object(self.module.folder_paths, 'get_input_directory', return_value=root):
                     output = self.module.viewer_image(path.name)
                 self.assertEqual(output['preview']['images'][0]['filename'], path.name)
                 meta = output['items'][0]

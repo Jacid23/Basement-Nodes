@@ -31,13 +31,14 @@ STORY = """# Test Story
 class StoryLoaderTests(unittest.TestCase):
     def setUp(self):
         self.module = load_module()
-        self.folder = tempfile.mkdtemp()
+        self.folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.module.STORY_DIR = self.folder
         pathlib.Path(self.folder, '01 - Test Story.md').write_text(STORY, encoding='utf-8')
         pathlib.Path(self.folder, '_TEMPLATE - Story.md').write_text(STORY, encoding='utf-8')
         pathlib.Path(self.folder, 'prompting.md').write_text('notes', encoding='utf-8')
 
     def run_story(self, run, batch_size=4, shots=''):
-        return self.module.BasementStoryLoader().load('01 - Test Story.md', batch_size, shots, run, folder=self.folder)
+        return self.module.BasementStoryLoader().load('01 - Test Story.md', batch_size, shots, run)
 
     def test_lists_only_numbered_story_files(self):
         self.assertEqual(self.module.story_files(self.folder), ['01 - Test Story.md'])

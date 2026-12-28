@@ -24,14 +24,15 @@ class SaveLoadedLorasTests(unittest.TestCase):
     def setUpClass(cls):
         package = types.ModuleType('basement_save_test')
         package.__path__ = [str(pathlib.Path(__file__).parents[1] / 'py')]
-        folder_paths = types.SimpleNamespace(get_output_directory=lambda: tempfile.gettempdir())
-        with patch.dict(sys.modules, basement_save_test=package, folder_paths=folder_paths):
-            cls.module = importlib.import_module('basement_save_test.basementui_save')
+        folder_paths = types.SimpleNamespace(base_path=cls.enterClassContext(tempfile.TemporaryDirectory()),
+                                             get_output_directory=tempfile.gettempdir,
+                                             supported_pt_extensions={'.safetensors'})
+        cls.enterClassContext(patch.dict(sys.modules, basement_save_test=package, folder_paths=folder_paths))
+        cls.module = importlib.import_module('basement_save_test.basementui_save')
 
     def test_loaded_list_schema_and_connection_validation(self):
         node = self.module.BasementUISave
-        with patch.object(self.module, '_startup_categories', return_value=['Uncategorized']):
-            schema = node.INPUT_TYPES()['optional']['loaded_loras']
+        schema = node.INPUT_TYPES()['optional']['loaded_loras']
         self.assertEqual(schema[0], 'STRING')
         self.assertTrue(schema[1]['forceInput'])
         self.assertIs(node.VALIDATE_INPUTS('Uncategorized', '.', {'images': 'IMAGE', 'loaded_loras': 'STRING'}), True)
@@ -45,8 +46,7 @@ class SaveLoadedLorasTests(unittest.TestCase):
 
     def test_saver_accepts_either_source_and_rejects_bad_connections(self):
         node = self.module.BasementUISave
-        with patch.object(self.module, '_startup_categories', return_value=['Uncategorized']):
-            schema = node.INPUT_TYPES()
+        schema = node.INPUT_TYPES()
         for key, kind in [('latent', 'LATENT'), ('vae', 'VAE'), ('images', 'IMAGE')]:
             self.assertNotIn(key, schema['required'])
             self.assertEqual(schema['optional'][key][0], kind)
@@ -184,6 +184,7 @@ class SaveLoadedLorasTests(unittest.TestCase):
             save_file({'model.diffusion_model.txtfusion.projector.weight': np.zeros((1, 1), dtype=np.float32)}, str(model))
             with patch.object(self.module, '_lora_manager', return_value=(collector, processor, constants)), \
                     patch.object(self.module, '_cached_base_model', return_value=None), \
+                    patch.object(self.module.folder_paths, 'get_folder_paths', return_value=[folder], create=True), \
                     patch.object(self.module.folder_paths, 'get_full_path', return_value=str(model), create=True):
                 result = self.module.BasementUISave().save({'samples': 'test'}, vae, folder, 'Uncategorized', file_name='test', prompt=graph, id='2')
             item = result[3][0]

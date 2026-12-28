@@ -27,7 +27,8 @@ from .py.live_preview import BasementLivePreview
 from .py.reference import BasementReference
 from .py.box_references import BasementKrea2BoxReferences
 from .py.visual_selectors import BasementCameraLighting, BasementLocation, BasementSceneLoader, thumbnail_root, register_routes as _register_visual_routes
-from .py.thumbnail_sources import _IMG_SUFFIXES, _valid_part, find_thumbnail
+from .py.thumbnail_sources import _IMG_SUFFIXES, find_thumbnail
+from .py.safe_paths import registered_weight
 from .py.scene_cards import register_routes as _register_card_routes
 from .py.prompt_builder import BasementPromptBuilder, BasementPresetImporter, BasementWildcardLever
 from .py.recipe_reader import viewer_image
@@ -86,12 +87,6 @@ def _find_preview(name, kind="diffusion_models"):
     """Look up one registered weight. LoRA Manager handles its own fallback."""
     if kind not in ("diffusion_models", "loras") or not name:
         return None
-    parts = name.replace("\\", "/").split("/")
-    if not all(map(_valid_part, parts)):
-        return None
-    suffix = os.path.splitext(parts[-1])[1].lower()
-    if suffix not in folder_paths.supported_pt_extensions and suffix != ".gguf":
-        return None
     try:
         root = thumbnail_root()
     except (OSError, ValueError):
@@ -99,8 +94,7 @@ def _find_preview(name, kind="diffusion_models"):
     if kind == "loras" and not root:
         return None
     folders = ("loras",) if kind == "loras" else _FOLDERS
-    relative = os.path.join(*parts)
-    full = next((p for folder in folders if (p := folder_paths.get_full_path(folder, relative))), None)
+    full = registered_weight(folder_paths, folders, name)
     if not full:
         return None
     preview = find_thumbnail(root, kind, name, full) if root else None
@@ -195,7 +189,7 @@ def _register_routes():
         name = request.rel_url.query.get("name")
         if not name:
             return web.json_response({"quantization": "Unknown"}, status=400)
-        path = next((path for folder in _FOLDERS if (path := folder_paths.get_full_path(folder, name))), None)
+        path = await asyncio.to_thread(registered_weight, folder_paths, _FOLDERS, name)
         if not path:
             return web.json_response({"quantization": "Unknown"}, status=404)
         try:
@@ -208,8 +202,8 @@ def _register_routes():
     async def viewer_metadata(request):
         try:
             result = await asyncio.to_thread(viewer_image, request.rel_url.query.get("image", ""))
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            return web.json_response({"error": str(error)}, status=400)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return web.json_response({"error": "Choose an available image in ComfyUI."}, status=400)
         return web.json_response(result, headers={"Cache-Control": "no-store"})
 
     @PromptServer.instance.routes.get("/basementui/metadata-loras")

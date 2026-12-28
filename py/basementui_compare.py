@@ -9,7 +9,6 @@
 
 import logging
 import re
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -18,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 logger = logging.getLogger(__name__)
 
 LANES = 6
-DEFAULT_FOLDER = r"D:\Shared Outputs\ComfyUI\Compare\compare"
+DEFAULT_FOLDER = "Compare/compare"
 SHEET_NAME = "contact_sheet.png"
 CELL = re.compile(r"^(?P<label>.+)__s(?P<seed>-?\d+)\.png$")
 
@@ -44,11 +43,15 @@ def _to_pil(image):
 def build_sheet(folder, order, tile):
     """Contact sheet from every <label>__s<seed>.png in folder. `order` puts
     this run's lanes first, in lane order; other labels follow alphabetically."""
+    from .safe_paths import child_path
+
     cells = {}
     for path in folder.glob("*.png"):
-        match = CELL.match(path.name)
+        match = CELL.fullmatch(path.name)
         if match:
-            cells[(match["label"], int(match["seed"]))] = path
+            cell = child_path(folder, path.name)
+            if cell.is_file():
+                cells[(match["label"], int(match["seed"]))] = cell
     if not cells:
         return None
     labels = [label for label in order if any(key[0] == label for key in cells)]
@@ -72,7 +75,7 @@ def build_sheet(folder, order, tile):
             if path is None:
                 draw.rectangle((x, y, x + tile, y + tile), outline=(70, 70, 76))
                 continue
-            with Image.open(path) as picture:
+            with Image.open(path, formats=("PNG",)) as picture:
                 picture = picture.convert("RGB")
                 picture.thumbnail((tile, tile), Image.LANCZOS)
                 sheet.paste(picture, (x + (tile - picture.width) // 2, y + (tile - picture.height) // 2))
@@ -98,7 +101,7 @@ class BasementUICompareSheet:
             optional[f"label_{index}"] = ("STRING", {"default": f"Lane {index}", "tooltip": f"Row name for lane {index}."})
         return {
             "required": {
-                "folder": ("STRING", {"default": DEFAULT_FOLDER, "tooltip": "Where the lane images and contact_sheet.png go. Keep it outside the library drop folder."}),
+                "folder": ("STRING", {"default": DEFAULT_FOLDER, "tooltip": "A subfolder of ComfyUI output or a location in a server-configured output folder."}),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": True,
                                  "tooltip": "The seed this run used: start at 42 with 'increment', like the samplers."}),
                 "tile_px": ("INT", {"default": 384, "min": 128, "max": 1024, "step": 32, "tooltip": "Size of one cell on the sheet."}),
@@ -107,8 +110,11 @@ class BasementUICompareSheet:
         }
 
     def collect(self, folder, seed, tile_px, **lanes):
-        target = Path(folder.strip().strip('"'))
+        from .safe_paths import child_path, output_folder
+
+        target = output_folder(folder)
         target.mkdir(parents=True, exist_ok=True)
+        sheet_path = child_path(target, SHEET_NAME)
         order = []
         for index in range(1, LANES + 1):
             images = lanes.get(f"image_{index}")
@@ -116,14 +122,14 @@ class BasementUICompareSheet:
                 continue
             label = _safe(lanes.get(f"label_{index}") or f"Lane {index}")
             order.append(label)
-            _to_pil(images[0]).save(target / f"{label}__s{seed}.png", compress_level=4)
+            _to_pil(images[0]).save(child_path(target, f"{label}__s{seed}.png"), compress_level=4)
         sheet = build_sheet(target, order, tile_px)
         if sheet is None:
             return {"ui": {"text": ["no lane images yet"]}, "result": (torch.zeros((1, 64, 64, 3)),)}
-        sheet.save(target / SHEET_NAME, compress_level=4)
-        logger.info("[BasementUI Compare] %s updated (%d lanes this run, seed %d)", target / SHEET_NAME, len(order), seed)
+        sheet.save(sheet_path, compress_level=4)
+        logger.info("[BasementUI Compare] %s updated (%d lanes this run, seed %d)", sheet_path, len(order), seed)
         tensor = torch.from_numpy(np.asarray(sheet).astype(np.float32) / 255.0)[None, ...]
-        return {"ui": {"text": [str(target / SHEET_NAME)]}, "result": (tensor,)}
+        return {"ui": {"text": [SHEET_NAME]}, "result": (tensor,)}
 
 
 # The conditioner presets (ConditioningKrea2Rebalance); read from the

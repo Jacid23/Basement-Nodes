@@ -16,6 +16,7 @@
 # copy of the field kit's duplicate_fingerprint_lab.py: keep the two identical
 # or the node and the kit will name the same recipe differently.
 
+import asyncio
 import importlib
 import json
 import logging
@@ -23,10 +24,10 @@ import math
 import os
 import re
 import sys
+import tempfile
 import time
-import uuid
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -37,13 +38,15 @@ from safetensors import SafetensorError, safe_open
 from comfy_execution.graph_utils import ExecutionBlocker
 
 from .g2_fingerprint import FingerprintDatabase
-from .recipe_reader import read_recipe
+from .recipe_reader import read_recipe, resolve_metadata_image
+from .safe_paths import child_path, output_folder, output_roots, registered_weight
+from .scene_cards import _local
 
 logger = logging.getLogger(__name__)
 
 PACK_DIR = Path(__file__).resolve().parent.parent
 FINGERPRINT_DB = PACK_DIR / "cache" / "generation-fingerprints.db"
-DEFAULT_DROP = os.path.join(folder_paths.get_output_directory(), "BasementUI")
+DEFAULT_DROP = "BasementUI"
 
 # Fields the Prompt Organizer's reports carry, in report order.
 NORMALIZED_FIELDS = (
@@ -157,8 +160,7 @@ def _cached_base_model(model_file):
 def _file_base_model(model_file):
     if not model_file or not model_file.lower().endswith(".safetensors"):
         return None
-    path = next((path for folder in ("diffusion_models", "unet", "checkpoints")
-                 if (path := folder_paths.get_full_path(folder, model_file))), None)
+    path = registered_weight(folder_paths, ("diffusion_models", "unet", "checkpoints"), model_file)
     if not path:
         return None
     try:
@@ -353,28 +355,25 @@ def _explorer_xmp(fields, tags):
 # The node
 # ---------------------------------------------------------------------
 
-def _category_parts(category):
-    parts = [part.strip() for part in re.split(r"[\\/]+", category or "") if part.strip() and part.strip() not in (".", "..")]
-    return [re.sub(r'[<>:"|?*]', "_", part) for part in parts]
+def _category_parts(root, category):
+    if not category or category == UNCATEGORIZED:
+        return []
+    return list(child_path(root, category).relative_to(root).parts)
 
 
-def _free_name(code, targets):
-    """code, or code--DUPLICATEn when any of the files it would write already exists."""
-    candidate, number = code, 0
-    while any(folder.joinpath(candidate + suffix).exists() for folder, suffix in targets):
+def _free_target(folder, code, extension):
+    """Only the category can choose a subfolder, including for chained savers."""
+    if not code or "/" in code or "\\" in code:
+        raise ValueError("Use a file name without folders.")
+    target = child_path(folder, code + extension)
+    number = 0
+    while target.exists():
         number += 1
-        candidate = f"{code}--DUPLICATE{number}"
-    return candidate
-
-
-def _safe_name_part(text):
-    return re.sub(r'[<>:"|?*\\/]', "_", (text or "").strip())
+        target = child_path(folder, f"{code}--DUPLICATE{number}{extension}")
+    return target
 
 
 UNCATEGORIZED = "Uncategorized"
-# The Prompt Organizer library's images folder, where the category folders
-# and their tag.txt files live. Falls back to this node's default folder.
-LIBRARY_IMAGES = r"Z:\AI-Generations\images"
 IMAGE_SUFFIXES = (".webp", ".png", ".jpg", ".jpeg")
 FILE_FORMATS = ["png", "webp", "jpeg"]
 METADATA_LEVELS = ["full", "normalized", "title + tags", "none"]
@@ -386,45 +385,55 @@ RESIZE_OPTIONS = ["original", "256", "384", "512", "768", "1024", "1280", "1536"
 FOLDER = "BASEMENT_FOLDER"
 
 
-def _default_library():
-    return LIBRARY_IMAGES if os.path.isdir(LIBRARY_IMAGES) else os.path.join(DEFAULT_DROP, "images")
+def _library_roots(root):
+    """Only use a sibling images directory if the server also permits it."""
+    yield root
+    try:
+        images = output_folder(root.parent / "images")
+    except ValueError:
+        return
+    if images != root:
+        yield images
+
+
+def _subfolders(folder):
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.name.startswith(("$", ".")) or entry.name == "System Volume Information":
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    yield child_path(folder, entry.name)
+            except (OSError, ValueError):
+                continue
 
 
 def library_categories(root):
-    """Every category folder under the library's images folder, as
-    forward-slash paths (NSFW/Animals_NSFW). A folder counts when it holds a
-    tag.txt or images; underscore/dot folders (kit working folders) are skipped."""
-    found = []
-    base = Path(root) if root else None
-    if not base or not base.is_dir():
-        return [UNCATEGORIZED]
+    """Only offer categories with a tag file or images in an approved folder."""
+    found = set()
 
-    def walk(folder, depth):
-        if depth > 4:
-            return
+    def walk(base, folder, depth):
         try:
-            entries = sorted(folder.iterdir(), key=lambda entry: entry.name.lower())
+            if depth:
+                for entry in folder.iterdir():
+                    if entry.name.lower() != "tag.txt" and entry.suffix.lower() not in IMAGE_SUFFIXES:
+                        continue
+                    try:
+                        if child_path(folder, entry.name).is_file():
+                            found.add(folder.relative_to(base).as_posix())
+                            break
+                    except (ValueError, OSError):
+                        continue
+            if depth < 4:
+                for subfolder in _subfolders(folder):
+                    if not subfolder.name.startswith("_"):
+                        walk(base, subfolder, depth + 1)
         except OSError:
             return
-        if folder != base and any(entry.is_file() and (entry.name.lower() == "tag.txt" or entry.suffix.lower() in IMAGE_SUFFIXES) for entry in entries):
-            found.append(folder.relative_to(base).as_posix())
-        for entry in entries:
-            if entry.is_dir() and not entry.name.startswith(("_", ".")):
-                walk(entry, depth + 1)
 
-    walk(base, 0)
-    return [UNCATEGORIZED] + sorted(found, key=str.lower)
-
-
-def _startup_categories():
-    """The dropdown's list when ComfyUI loads: the library's categories plus any
-    in the default save folder. The browser re-reads it from save_folder too."""
-    merged = []
-    for root in (_default_library(), DEFAULT_DROP):
-        for item in library_categories(root):
-            if item not in merged:
-                merged.append(item)
-    return [UNCATEGORIZED] + sorted((item for item in merged if item != UNCATEGORIZED), key=str.lower)
+    for base in _library_roots(output_folder(root or DEFAULT_DROP)):
+        walk(base, base, 0)
+    return [UNCATEGORIZED] + sorted(found - {UNCATEGORIZED}, key=str.lower)
 
 
 def _category_tags(save_root, parts, extra_text):
@@ -434,8 +443,8 @@ def _category_tags(save_root, parts, extra_text):
     plus anything typed in the tags box."""
     tags = []
     if save_root and parts:
-        root = Path(save_root)
-        for candidate in (root.joinpath(*parts, "tag.txt"), root.parent.joinpath("images", *parts, "tag.txt")):
+        for root in _library_roots(output_folder(save_root)):
+            candidate = child_path(root, Path(*parts, "tag.txt"))
             if candidate.is_file():
                 tags = [line.strip() for line in candidate.read_text(encoding="utf-8-sig").splitlines() if line.strip() and not line.strip().startswith("#")]
                 break
@@ -541,7 +550,7 @@ class BasementUISave:
     # category and file_format are typed as their input lists so they plug
     # straight into the next saver's category / file_format; tags is one tag
     # per line for a tags box. New outputs go last so saved links keep their slots.
-    RETURN_TYPES = ("LATENT", "VAE", "IMAGE", "BASEMENTUI_META", "STRING", _startup_categories(), FILE_FORMATS, "STRING")
+    RETURN_TYPES = ("LATENT", "VAE", "IMAGE", "BASEMENTUI_META", "STRING", [UNCATEGORIZED], FILE_FORMATS, "STRING")
     RETURN_NAMES = ("latent", "vae", "images", "meta_info", "file_name", "category", "file_format", "tags")
     OUTPUT_TOOLTIPS = ("Available when latent is connected.", "Available when vae is connected.",
                        "Original images before resizing.", "", "", "The category this saver used (the first saver's when meta_info is connected).",
@@ -553,8 +562,8 @@ class BasementUISave:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "save_folder": (FOLDER, {"default": DEFAULT_DROP, "tooltip": "Where this saver writes. Its folders fill the category list; the category folder is created inside it."}),
-                "category": (_startup_categories(), {"tooltip": "Folder inside the save folder. Its tag.txt (or the matching one in the library's images folder) tags the image. Ignored when meta_info is connected: the first saver's category is used."}),
+                "save_folder": (FOLDER, {"default": DEFAULT_DROP, "tooltip": "A folder under ComfyUI output or an approved output root. Browse folders from localhost."}),
+                "category": ([UNCATEGORIZED], {"tooltip": "Choose a category inside the save folder. Tags come from its tag.txt or the matching approved images folder. Chained savers reuse the original category."}),
                 "file_format": (FILE_FORMATS, {"default": "png"}),
                 "metadata": (METADATA_LEVELS, {"default": "full", "tooltip": "full: generation graph + parameters + Explorer slots (originals). normalized: the clean recipe only (library WebP). title + tags: name and tags only (thumbnails). none: nothing."}),
                 "resize_longest": (RESIZE_OPTIONS, {"default": "original", "tooltip": "Shrink so the longest side is at most this many pixels. Never enlarges."}),
@@ -585,10 +594,12 @@ class BasementUISave:
         # which compares combo lists exactly: a category linked from another
         # saver would fail as soon as the folder list changed. The other links
         # are checked here instead.
-        if ".." in re.split(r"[\\/]+", category or ""):
-            return "category may not contain '..'"
         if save_folder is not None and not str(save_folder).strip():
             return "save_folder is empty"
+        try:
+            _category_parts(output_folder(save_folder or DEFAULT_DROP), category)
+        except ValueError as error:
+            return str(error)
         expected = {
             "latent": "LATENT", "vae": "VAE", "images": "IMAGE", "meta_info": "BASEMENTUI_META", "file_name": "STRING", "tags": "STRING",
             "filename_prefix": "STRING", "filename_suffix": "STRING", "quality": "INT", "webp_method": "INT",
@@ -624,6 +635,8 @@ class BasementUISave:
              file_format="png", metadata="full", resize_longest="original", filename_prefix="", filename_suffix="", meta_info=None,
              file_name=None, tags="", quality=90, lossless_webp=False, webp_method=6, embed_workflow=True,
              id=None, prompt=None, extra_pnginfo=None, loaded_loras=None, images=None):
+        # Linked values and metadata from an earlier saver are only available at execution.
+        root = output_folder(save_folder or DEFAULT_DROP)
         decode = images is None
         if decode:
             if latent is None or vae is None:
@@ -636,10 +649,11 @@ class BasementUISave:
         name_from = meta_info
         given_names = [line.strip() for line in str(file_name or "").splitlines() if line.strip()]
         upstream = name_from if isinstance(name_from, list) else ([name_from] if name_from else [])
-        prefix = _safe_name_part(filename_prefix)
-        suffix = _safe_name_part(filename_suffix)
+        prefix = (filename_prefix or "").strip()
+        suffix = (filename_suffix or "").strip()
+        if re.search(r'[<>:"|?*\\/\x00-\x1f]', prefix + suffix):
+            raise ValueError("Use file name text only in the prefix and suffix.")
         extension = {"png": ".png", "webp": ".webp", "jpeg": ".jpg"}[file_format]
-        root = Path(save_folder or DEFAULT_DROP).expanduser()
 
         if not upstream:
             manager = _lora_manager()
@@ -662,8 +676,8 @@ class BasementUISave:
                 params["checkpoint"] = _branch_model(original_prompt, keep)
             params["base_model"] = _cached_base_model(params.get("checkpoint")) or _file_base_model(_branch_model(original_prompt, keep))
             encoders = _encoders(original_prompt, keep)
-            own_parts = [] if category == UNCATEGORIZED else _category_parts(category)
-            own_tags = _category_tags(save_folder, own_parts, tags)
+            own_parts = _category_parts(root, category)
+            own_tags = _category_tags(root, own_parts, tags)
 
         fingerprints = None
         meta_info = []
@@ -677,7 +691,7 @@ class BasementUISave:
                 given = given_names[min(index, len(given_names) - 1)] if given_names else None
 
                 if parent:
-                    parts = [part for part in str(parent.get("category", "")).split("/") if part] or [UNCATEGORIZED]
+                    parts = _category_parts(root, parent.get("category")) or [UNCATEGORIZED]
                     tag_list = list(parent.get("tags") or [])
                     fields = dict(parent.get("fields") or {})
                     base = parent.get("base") or parent.get("name")
@@ -689,46 +703,47 @@ class BasementUISave:
                     base = None
                     files = {}
 
-                folder = root.joinpath(*parts)
+                folder = child_path(root, Path(*parts))
                 folder.mkdir(parents=True, exist_ok=True)
 
                 if given and base is None:
                     base = given  # a name was wired in: no G2 naming here
                     parent = parent or {"name": given}
 
-                if base is None:
-                    # First saver: write under a temporary name, measure, then
-                    # name it G2 from recipe + this file's byte size (as the kit does).
-                    pending = folder / f".pending-{uuid.uuid4().hex}{extension}"
-                    png_info, exif, xmp = _metadata_blocks(metadata, file_format, "", fields, tag_list, prompt, extra_pnginfo, embed_workflow)
-                    _write(picture, pending, file_format, quality, lossless_webp, webp_method, png_info, exif, xmp)
-                    fields["original_size_bytes"] = str(pending.stat().st_size)
-                    if fingerprints is None:
-                        fingerprints = FingerprintDatabase(FINGERPRINT_DB)
-                    result = fingerprints.create_fingerprint(fields)
-                    fingerprints.save_fingerprint(result)
-                    base = result.filename_code
-                    name = _free_name(f"{prefix}{base}{suffix}", [(folder, extension)])
-                    target = folder / f"{name}{extension}"
-                    if metadata in ("normalized", "title + tags"):
-                        # The title carries the final name, known only now: rewrite once.
-                        png_info, exif, xmp = _metadata_blocks(metadata, file_format, name, fields, tag_list, prompt, extra_pnginfo, embed_workflow)
-                        _write(picture, pending, file_format, quality, lossless_webp, webp_method, png_info, exif, xmp)
-                        _retry_locked(lambda: os.replace(pending, target), pending)
-                    else:
-                        _retry_locked(lambda: os.replace(pending, target), pending)
-                else:
-                    # Later saver: the upstream saver's whole name (its prefix and
-                    # suffix included) plus this saver's own prefix/suffix.
+                name = ""
+                if base is not None:
+                    # Later savers keep the upstream prefix and suffix.
                     carried = given or parent.get("name") or base
-                    name = _free_name(f"{prefix}{carried}{suffix}", [(folder, extension)])
-                    target = folder / f"{name}{extension}"
-                    png_info, exif, xmp = _metadata_blocks(metadata, file_format, name, fields, tag_list, prompt, extra_pnginfo, embed_workflow)
-                    # Written under a temporary name and renamed once complete, so a
-                    # folder watcher (AI-Toolkit's Samples tab) never reads half a file.
-                    pending = folder / f".pending-{uuid.uuid4().hex}{extension}"
-                    _write(picture, pending, file_format, quality, lossless_webp, webp_method, png_info, exif, xmp)
+                    target = _free_target(folder, f"{prefix}{carried}{suffix}", extension)
+                    name = target.stem
+
+                # Create the file exclusively and keep the same handle for the title rewrite.
+                staged = tempfile.NamedTemporaryFile(dir=folder, prefix=".pending-", suffix=extension, delete=False)
+                pending = Path(staged.name)
+                try:
+                    with staged:
+                        blocks = _metadata_blocks(metadata, file_format, name, fields, tag_list, prompt, extra_pnginfo, embed_workflow)
+                        _write(picture, staged, file_format, quality, lossless_webp, webp_method, *blocks)
+                        if base is None:
+                            # The first G2 name depends on the encoded byte count.
+                            staged.flush()
+                            fields["original_size_bytes"] = str(os.fstat(staged.fileno()).st_size)
+                            if fingerprints is None:
+                                fingerprints = FingerprintDatabase(FINGERPRINT_DB)
+                            result = fingerprints.create_fingerprint(fields)
+                            fingerprints.save_fingerprint(result)
+                            base = result.filename_code
+                            target = _free_target(folder, f"{prefix}{base}{suffix}", extension)
+                            name = target.stem
+                            if metadata in ("normalized", "title + tags"):
+                                staged.seek(0)
+                                staged.truncate()
+                                blocks = _metadata_blocks(metadata, file_format, name, fields, tag_list, prompt, extra_pnginfo, embed_workflow)
+                                _write(picture, staged, file_format, quality, lossless_webp, webp_method, *blocks)
                     _retry_locked(lambda: os.replace(pending, target), pending)
+                except Exception:
+                    _retry_locked(lambda: pending.unlink(missing_ok=True), pending, give_up_quietly=True)
+                    raise
 
                 label = file_format if resize_longest in ("", "original") else f"{file_format} {resize_longest}"
                 files[f"{label}{' ' + suffix if suffix else ''}"] = str(target)
@@ -800,15 +815,14 @@ class BasementUIMetaViewer:
 
     def show(self, meta_info=None, image=""):
         if meta_info is None and image:
-            path = folder_paths.get_annotated_filepath(image)
-            if not folder_paths.exists_annotated_filepath(image):
-                raise ValueError('Choose an existing image.')
-            meta_info = [read_recipe(path)[0]]
+            meta_info = [read_recipe(resolve_metadata_image(image))[0]]
         if meta_info is None:
             meta_info = []
         items = meta_info if isinstance(meta_info, list) else [meta_info]
-        return {"ui": {"basementui_meta": [json.dumps(item, ensure_ascii=False) for item in items]},
-                "result": _meta_outputs(items[-1] if items else {})}
+        visible = [{**item, "files": {key: PureWindowsPath(path).name for key, path in item.get("files", {}).items()}}
+                   for item in items]
+        return {"ui": {"basementui_meta": [json.dumps(item, ensure_ascii=False) for item in visible]},
+                "result": _meta_outputs(visible[-1] if visible else {})}
 
 
 # ---------------------------------------------------------------------
@@ -816,23 +830,14 @@ class BasementUIMetaViewer:
 # ---------------------------------------------------------------------
 
 def _list_folders(path):
+    roots = output_roots()
     if not path:
-        drives = [f"{letter}:\\" for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(f"{letter}:\\")]
-        return {"path": "", "parent": None, "folders": drives}
-    folder = Path(path)
+        return {"path": "", "parent": None, "folders": [str(root) for root in roots]}
+    folder = output_folder(path)
     if not folder.is_dir():
-        raise FileNotFoundError(path)
-    names = []
-    try:
-        for entry in sorted(folder.iterdir(), key=lambda item: item.name.lower()):
-            try:
-                if entry.is_dir() and not entry.name.startswith(("$", ".")) and entry.name != "System Volume Information":
-                    names.append(entry.name)
-            except OSError:
-                continue
-    except PermissionError:
-        pass
-    parent = str(folder.parent) if folder.parent != folder else ""
+        raise FileNotFoundError
+    names = sorted((entry.name for entry in _subfolders(folder)), key=str.lower)
+    parent = "" if folder in roots else str(folder.parent)
     return {"path": str(folder), "parent": parent, "folders": names}
 
 
@@ -844,16 +849,24 @@ def _register_routes():
         logger.debug("[Basement Image Saver] routes not registered: %s", error)
         return
 
+    async def local_listing(request, operation, key):
+        if not _local(request):
+            return web.json_response({"error": "Browse output folders from localhost."}, status=403)
+        try:
+            data = await asyncio.to_thread(operation, request.rel_url.query.get(key, ""))
+        except ValueError:
+            return web.json_response({"error": "Choose an approved output folder."}, status=400)
+        except OSError:
+            return web.json_response({"error": "That folder is unavailable."}, status=404)
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
     @PromptServer.instance.routes.get("/basementui/browse")
     async def _browse(request):
-        try:
-            return web.json_response(_list_folders(request.rel_url.query.get("path", "")))
-        except FileNotFoundError:
-            return web.json_response({"error": "That folder does not exist."}, status=404)
+        return await local_listing(request, _list_folders, "path")
 
     @PromptServer.instance.routes.get("/basementui/categories")
     async def _categories(request):
-        return web.json_response({"categories": library_categories(request.rel_url.query.get("root", ""))})
+        return await local_listing(request, lambda root: {"categories": library_categories(root)}, "root")
 
 
 _register_routes()

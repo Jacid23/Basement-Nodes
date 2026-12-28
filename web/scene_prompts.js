@@ -218,7 +218,7 @@ function presetControls(node) {
         const library = await request('/basement/scene-presets', { cache: 'no-store' });
         const existing = library.some(item => item.kind === data.kind && item.preset_name.toLowerCase() === String(data.preset_name).trim().toLowerCase());
         if (existing && !window.confirm(`Replace saved ${data.kind} “${data.preset_name}”?`)) return;
-        const saved = await request('/basement/scene-presets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+        const saved = await request('/basement/scene-presets', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Basement-Scene': '1' }, body: JSON.stringify(data) });
         applyPreset(node, saved);
         report('Saved to scene library.');
       } catch (error) { report(error.message); }

@@ -11,6 +11,13 @@ from pathlib import Path
 import folder_paths
 from PIL import Image
 
+from .safe_paths import child_path
+
+IMAGE_FORMATS = {
+    '.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.webp': 'WEBP',
+    '.gif': 'GIF', '.bmp': 'BMP', '.tif': 'TIFF', '.tiff': 'TIFF', '.avif': 'AVIF',
+}
+
 PARAMETER_KEYS = {
     "Steps": "steps", "Sampler": "sampler", "Schedule type": "scheduler", "CFG scale": "cfg", "Seed": "seed",
     "Model": "model", "Base model": "base_model", "VAE": "vae", "CLIP": "clip", "Text encoder": "txt_encoder",
@@ -310,7 +317,11 @@ def normalize_metadata(record, width, height):
 
 
 def read_recipe(path):
-    with Image.open(path) as image:
+    source = Path(path)
+    expected = IMAGE_FORMATS.get(source.suffix.lower())
+    if not expected:
+        raise ValueError('Choose a supported image.')
+    with Image.open(source, formats=(expected,)) as image:
         width, height = image.size
         record = {key: value for key, value in image.info.items() if isinstance(value, (str, int, float))}
     installed = Path(os.environ.get('LOCALAPPDATA', '')) / 'Programs' / 'ExifTool' / 'ExifTool.exe'
@@ -319,7 +330,7 @@ def read_recipe(path):
         result = subprocess.run([exiftool, '-j', '-G1', '-s', '-struct', path], capture_output=True, timeout=30,
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         if result.returncode:
-            raise ValueError('ExifTool could not read this image: ' + result.stderr.decode('utf-8', errors='replace').strip())
+            raise ValueError('ExifTool could not read this image.')
         record.update(json.loads(result.stdout.decode('utf-8'))[0])
     fields, tags = normalize_metadata(record, width, height)
     settings = _comfy_fields(_json(_get(record, 'PNG:Prompt', 'prompt')), settings=True)
@@ -328,19 +339,44 @@ def read_recipe(path):
         fields.setdefault(key, 'N/A')
         if not fields[key]:
             fields[key] = 'N/A'
-    source = Path(path)
     meta = {'name': source.stem, 'base': source.stem, 'category': ' / '.join(map(str, tags)) or 'Uncategorized',
-            'tags': tags, 'fields': fields, 'settings': settings, 'files': {source.suffix.lstrip('.'): str(source)}}
+            'tags': tags, 'fields': fields, 'settings': settings, 'files': {source.suffix.lstrip('.'): source.name}}
     return meta, json.dumps(record, ensure_ascii=False, indent=2)
+
+
+def _metadata_source(image):
+    if not isinstance(image, str) or not image:
+        raise ValueError('Choose an existing image.')
+    name, root = folder_paths.annotated_filepath(image.replace('\\', '/'))
+    if root is None or root == folder_paths.get_input_directory():
+        kind, root = 'input', folder_paths.get_input_directory()
+    elif root == folder_paths.get_output_directory():
+        kind = 'output'
+    elif root == folder_paths.get_temp_directory():
+        kind = 'temp'
+    else:
+        raise ValueError('Choose an image in ComfyUI input, output or temp.')
+    try:
+        path = child_path(root, name)
+        expected = IMAGE_FORMATS.get(path.suffix.lower())
+        if not expected or not path.is_file():
+            raise ValueError
+        with Image.open(path, formats=(expected,)) as picture:
+            picture.verify()
+    except (OSError, ValueError, RuntimeError, SyntaxError, KeyError, Image.DecompressionBombError):
+        raise ValueError('Choose an existing, supported image in ComfyUI input, output or temp.') from None
+    preview = {'filename': os.path.basename(name), 'subfolder': os.path.dirname(name), 'type': kind}
+    return path, preview
+
+
+def resolve_metadata_image(image):
+    """Resolve a ComfyUI image selection for the metadata viewer node."""
+    path, _ = _metadata_source(image)
+    return path
 
 
 def viewer_image(image):
     """Return the viewer's recipe and browser preview for one existing ComfyUI image."""
-    if not image or not folder_paths.exists_annotated_filepath(image):
-        raise ValueError('Choose an existing image.')
-    path = folder_paths.get_annotated_filepath(image)
+    path, preview = _metadata_source(image)
     meta, _ = read_recipe(path)
-    name, base_dir = folder_paths.annotated_filepath(image)
-    kind = 'output' if base_dir == folder_paths.get_output_directory() else 'temp' if base_dir == folder_paths.get_temp_directory() else 'input'
-    preview = {'filename': os.path.basename(name), 'subfolder': os.path.dirname(name), 'type': kind}
     return {'items': [meta], 'preview': {'images': [preview]}}

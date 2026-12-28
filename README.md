@@ -19,6 +19,23 @@ Restart ComfyUI and refresh the browser. Keep **one active copy**. Older install
 
 ComfyUI supplies PyTorch, NumPy, Pillow, safetensors and aiohttp. The pack adds `piexif`. Node.js is only needed to rebuild the frontend. ComfyUI-MultiGPU is optional.
 
+### Approved folders in 2.1.1
+
+**Basement Image Saver** and **Compare Sheet** save under ComfyUI’s output folder by default. Use relative names such as `BasementUI` or `Compare/compare`. Existing absolute destinations inside ComfyUI output still work. Folder browsing, category discovery and preset changes require a browser connected through localhost.
+
+For an external destination, the server owner can create `ComfyUI/config/basement_paths.json` with dedicated absolute folders. For example, a Windows installation might use these settings.
+
+```json
+{
+  "outputs": ["D:/Art/Exports"],
+  "libraries": ["D:/Art/Presets"]
+}
+```
+
+Only grant folders meant for these nodes. Any workflow can save inside an approved output folder. For a chained saver, approve the originals, images and thumbnails folders individually or use a dedicated common parent. The saver reads sibling image tags only when that folder is also approved. Use the real destination when a subfolder is a link or junction.
+
+The built-in library, shared thumbnail folder and currently selected custom library remain available. List an external library in `libraries` if you want to switch away and return later. Workflows cannot add approved folders. See [security and release rules](SECURITY.md) for the checks used when publishing.
+
 ### Upgrading from 1.x to 2.0
 
 Version 2.0 adds **Prompt Builder**, **Preset Importer** and **Wildcard Lever**. Presets and thumbnails belong to your library and are excluded from the release. Use **Prompt Builder → New preset → Library location** to select an existing library on localhost.
@@ -71,7 +88,7 @@ Choose **Strings only** in the top preset menu to join the inputs and skip this 
 
 The separator goes between nonempty inputs and before the local text. Click **Period** or **Comma**, open **Separator** for Space, Line, Paragraph or None, or enter a custom delimiter in the adjacent field. Use `\n` for a line break, `\n\n` for a paragraph, and `\t` for a tab. The punctuation shortcuts respect complete sentences.
 
-Open **New preset → Library location → Change folder** on localhost. Browse on the ComfyUI machine or paste a full path to an existing folder, then click **Use folder**. The change applies to Prompt Builder, Scene Loader and Preset Importer on this server. It rescans the library without moving files or changing model and LoRA thumbnail paths. **Default folder** selects the built-in library. **Shared library** returns to the configured thumbnail folder when one exists. The path stays on the server, outside your workflow.
+Open **New preset → Library location → Change folder** on localhost. Browse approved libraries or paste the full path of an approved folder, then click **Use folder**. The change applies to Prompt Builder, Scene Loader and Preset Importer on this server. It rescans the library without moving files or changing model and LoRA thumbnail paths. **Default folder** selects the built-in library. **Shared library** returns to the configured thumbnail folder when one exists. The path stays on the server, outside your workflow.
 
 The **Folder** or **Group** field selects where to save a single card inside that library. The default is `Prompt Library/Custom/<group>`. A custom PNG has a readable `Comment` plus the structured `BasementPrompt` field. Use **Import PNG card** for a shared preset, or **PNG comment** to build one from plain Comment or Description text. Different custom groups may reuse a name.
 
@@ -207,7 +224,7 @@ Each numbered custom folder is an independent wildcard group. Choose its full pa
 
 Model previews use the registered relative filename with an image extension or a preview suffix. A first-level folder link can point to a registered model library. Missing shared previews fall back to the model's sibling image or LoRA Manager. Staged renders and model folders stay out of the prompt picker.
 
-**BasementUI Compare Sheet** defaults to `D:\Shared Outputs\ComfyUI\Compare\compare`. Choose a writable folder on your ComfyUI machine.
+**BasementUI Compare Sheet** defaults to `Compare/compare` under ComfyUI output. See [approved folders](#approved-folders-in-211) for other destinations.
 
 Fingerprint databases and thumbnail caches stay local. `py/g2_fingerprint.py` comes from the Image Tools kit's `duplicate_fingerprint_lab.py`; preserve its fingerprint contract.
 
@@ -365,7 +382,7 @@ Connect `meta_info` from **Basement Image Saver** or drop an image directly onto
 
 The viewer exposes each entry as an output: prompt, negative, seed, steps, CFG,
 sampler, scheduler, model/base model, LoRA text list, dimensions, encoders, name,
-category, tags, original byte size, and file paths. Seed/steps/dimensions/byte size
+category, tags, original byte size, and file names. Seed/steps/dimensions/byte size
 are INT; CFG is FLOAT; other fields are STRING. Convert a destination widget to
 an input and connect the matching output. Connected widget inputs fill immediately
 when metadata arrives; ordinary downstream nodes receive the values on execution.
