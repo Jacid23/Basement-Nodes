@@ -92,6 +92,87 @@ describe('Basement model picker in both node renderers', () => {
   });
 });
 
+describe('Direct thumbnail selection', () => {
+  beforeEach(() => document.body.replaceChildren());
+  it('shows aligned H3 dimensions and run time as controls, links and saved values change', () => {
+    const { node } = modelNode();
+    node.comfyClass = 'BasementH3Loader';
+    const ratio = { name: 'aspect_ratio', value: '1:1 (Square)' };
+    const mp = { name: 'megapixels', value: 0.4, callback: vi.fn(() => 'updated') };
+    const duration = { name: 'duration', value: 5 };
+    const original = mp.callback;
+    node.widgets.push(ratio, mp, duration);
+    extension.current.nodeCreated(node);
+    const preview = node.widgets.at(-1);
+    const size = preview.element.querySelector('.h3-readout strong');
+    const time = preview.element.querySelector('.h3-readout span');
+    expect(size.textContent).toBe('640 × 640');
+    expect(time.textContent).toBe('124 frames · 5.17 s');
+    ratio.value = '16:9 (Widescreen)';
+    mp.value = 1;
+    expect(mp.callback(1)).toBe('updated');
+    expect(original).toHaveBeenCalledWith(1);
+    expect(size.textContent).toBe('1376 × 768');
+    duration.value = 22.5 / 24;
+    duration.callback();
+    expect(time.textContent).toBe('22 frames · 0.92 s');
+    node.inputs = [{ name: 'megapixels', link: 0 }, { name: 'duration', link: 1 }];
+    node.onConnectionsChange();
+    expect(size.textContent).toBe('Linked size');
+    expect(time.textContent).toBe('Linked duration');
+    node.inputs = [];
+    duration.value = 15;
+    ratio.value = '9:16 (Portrait Widescreen)';
+    node.onConfigure({});
+    expect(size.textContent).toBe('768 × 1376');
+    expect(time.textContent).toBe('362 frames · 15.08 s');
+    preview.onRemove();
+    expect(mp.callback).toBe(original);
+    expect(node.onConnectionsChange).toBeUndefined();
+  });
+  it.each(['BasementLoader', 'BasementH3Loader'])('opens %s from the image, fallback and keyboard without an extra button', type => {
+    const { node, model } = modelNode();
+    node.comfyClass = type;
+    api.fetchApi.mockResolvedValue({ ok: false });
+    extension.current.nodeCreated(node);
+    const preview = node.widgets[1];
+    const root = preview.element;
+    expect(preview.options.serialize).toBe(false);
+    expect(root.querySelector('.btn')).toBeNull();
+    expect(root.getAttribute('role')).toBe('button');
+    expect(root.tabIndex).toBe(0);
+    root.querySelector('img').click();
+    document.querySelectorAll('.unetThumb-cell')[1].click();
+    expect(model.value).toBe('models/second.safetensors');
+    root.querySelector('img').dispatchEvent(new Event('error'));
+    root.querySelector('.ph').click();
+    document.querySelector('.unetThumb-cell').click();
+    expect(model.value).toBe('models/first.safetensors');
+    for (const key of ['Enter', ' ']) {
+      root.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      expect(document.querySelectorAll('.unetThumb-cell')).toHaveLength(2);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(document.querySelector('.unetThumb-overlay')).toBeNull();
+    }
+    model.value = 'models/second.safetensors';
+    node.onConfigure({});
+    expect(root.querySelector('.cap').textContent).toBe('second');
+    expect(root.querySelector('img').src).toContain('second.safetensors');
+    preview.onRemove();
+  });
+  it('keeps the thumbnail button on other loaders', () => {
+    const { node, model } = modelNode();
+    node.comfyClass = 'UNETLoader';
+    model.name = 'unet_name';
+    extension.current.nodeCreated(node);
+    const preview = node.widgets[1];
+    preview.element.querySelector('.btn').click();
+    expect(document.querySelectorAll('.unetThumb-cell')).toHaveLength(2);
+    document.querySelector('.unetThumb-head .close').click();
+    preview.onRemove();
+  });
+});
+
 describe('Combined Basement Loader compatibility', () => {
   it('repairs the old empty preview widget and keeps edited presets intact', () => {
     const { node } = modelNode();

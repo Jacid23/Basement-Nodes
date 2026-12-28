@@ -1,6 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { preserveNodeSize } from './node_size.js';
+import { attachH3Preview } from './h3_preview.js';
 
 /*
  * UNET Thumbnails
@@ -77,6 +78,12 @@ function ensureStyles() {
     .unetThumb-preview .btn { font-size:10px; color:#ddd; text-align:center; background:#2a2a2a;
         border:1px solid #555; border-radius:5px; padding:2px 4px; }
     .unetThumb-preview:hover .btn { background:#3a3a3a; }
+    .unetThumb-preview.direct-pick:hover .imgwrap { box-shadow:0 0 0 2px #ffffff59; }
+    .unetThumb-preview .h3-readout { display:flex; align-items:center; justify-content:space-between;
+        flex-wrap:wrap; gap:2px 8px; padding:5px 8px; border-radius:5px;
+        background:#15242b; color:#d2e0e7; font:500 11px/1.3 system-ui,sans-serif;
+        font-variant-numeric:tabular-nums; }
+    .unetThumb-preview .h3-readout strong { font-size:12px; color:#92e5dc; }
     .unetThumb-preview:focus-visible { outline:2px solid #6aa9ff; outline-offset:2px; }
 
     .unetThumb-overlay { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,0.72);
@@ -299,7 +306,8 @@ function configureCombinedLoader(node) {
 
 export function attachPicker(node, widget) {
     preserveNodeSize(node);
-    if ((node.comfyClass || node.type) === 'BasementLoader') configureCombinedLoader(node);
+    const type = node.comfyClass || node.constructor?.comfyClass || node.type;
+    if (type === 'BasementLoader') configureCombinedLoader(node);
     ensureStyles();
 
     const root = document.createElement("div");
@@ -309,15 +317,23 @@ export function attachPicker(node, widget) {
     root.setAttribute('role', 'button');
     root.setAttribute('aria-label', 'Pick diffusion model from thumbnails');
 
-    let imgSlot = makeThumb(widget.value, PREVIEW_SIZE);
+    let displayedModel = widget.value;
+    let imgSlot = makeThumb(displayedModel, PREVIEW_SIZE);
     const cap = document.createElement("div");
     cap.className = "cap";
-    const btn = document.createElement("div");
-    btn.className = "btn";
-    btn.textContent = "🖼 Pick from thumbnails";
-    root.append(imgSlot, cap, btn);
+    root.append(imgSlot, cap);
+    if (type === 'BasementLoader' || type === 'BasementH3Loader') {
+        root.classList.add('direct-pick');
+    } else {
+        const btn = document.createElement("div");
+        btn.className = "btn";
+        btn.textContent = "🖼 Pick from thumbnails";
+        root.append(btn);
+    }
 
     const refresh = () => {
+        if (displayedModel === widget.value) return;
+        displayedModel = widget.value;
         const fresh = makeThumb(widget.value, PREVIEW_SIZE);
         imgSlot.replaceWith(fresh);
         imgSlot = fresh;
@@ -333,19 +349,32 @@ export function attachPicker(node, widget) {
     });
     root.addEventListener('pointerdown', event => event.stopPropagation());
 
+    const h3 = type === 'BasementH3Loader';
+    const readout = h3 ? attachH3Preview(node, root) : null;
     const preview = node.addDOMWidget("unet_thumb", "div", root, {
         serialize: false,
         hideInPanel: true,
-        getMinHeight: () => 150,
+        getMinHeight: () => h3 ? 180 : 150,
     });
 
     const origCb = widget.callback;
+    const configure = node.onConfigure;
+    // Comfy restores saved widget values without calling their callbacks.
+    function configurePreview(...args) {
+        const result = configure.apply(this, args);
+        refresh();
+        readout?.update();
+        return result;
+    }
+    if (h3 || type === 'BasementLoader') node.onConfigure = configurePreview;
     widget.callback = function (...args) {
         const r = origCb ? origCb.apply(this, args) : undefined;
         refresh();
         return r;
     };
     preview.onRemove = () => {
+        readout?.detach();
+        if (node.onConfigure === configurePreview) node.onConfigure = configure;
         widget.callback = origCb;
         root.remove();
     };

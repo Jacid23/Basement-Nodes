@@ -1,6 +1,6 @@
 # Basement Nodes
 
-**14 nodes for ComfyUI** · [Node list](#included-nodes) · [Install](#install) · [Loader wiring](#basement-loader) · [ID editor](#basement-node-id-editor)
+**17 nodes for ComfyUI** · [Node list](#included-nodes) · [Install](#install) · [Loader wiring](#basement-loader) · [MiniMax H3](#basement-h3-loader) · [ID editor](#basement-node-id-editor)
 
 **Using a model other than Krea 2?** Leave `preset` disconnected on **Basement Loader** and **BasementUI Sampler Control**. Skip **Basement Krea 2 Box References**. Choose encoders, VAEs and LoRAs that match your model.
 
@@ -129,8 +129,11 @@ The library starts empty. Open **Browse library → Add card**, choose an image,
 | Node | What it does | Model and requirements |
 | --- | --- | --- |
 | [Basement Loader](#basement-loader)<br>`BasementLoader` | Load a diffusion model, one text encoder and a VAE with individual device choices. Set dimensions and batch size in the same node. | Uses ComfyUI’s standalone loaders. Only `preset` targets **Krea 2**. Use a separate loader for multiple text encoders. |
+| [Basement H3 Loader](#basement-h3-loader)<br>`BasementH3Loader` | Load MiniMax H3 video weights, choose devices and set resolution and duration. | Requires native MiniMax H3 video support in ComfyUI and separate video and audio VAEs. |
 | [Basement LoRA Loader](#basement-lora-loader)<br>`BasementLoraLoader` | Browse, order and apply a LoRA stack with separate strengths. | Requires [ComfyUI LoRA Manager](https://github.com/willmiao/ComfyUI-Lora-Manager) and a compatible base model. CLIP is optional. |
 | [Basement Lora Dealer](#basement-lora-dealer)<br>`BasementLoraDealer` | Keep large sets of LoRA cards preloaded in named groups and switch between saved setups. | Requires LoRA Manager. Match each LoRA to the base model and any text encoder it changes. |
+
+Click the model preview in either Basement loader to browse models. The empty preview works too. With the preview focused, press **Enter** or **Space**.
 
 The thumbnail picker also extends compatible model loaders. It reads previews beside model files and stores resized thumbnails in `cache/`.
 
@@ -159,6 +162,16 @@ The ratios are `1:1`, `1:2`, `3:5`, `5:3`, `2:1`, `3:1`, `1:3`, `9:16`, `16:9`, 
 1. Connect `MODEL` to the sampler, `CLIP` to the prompt encoder and `VAE` to VAE Decode. If using LoRAs, route `MODEL` and optionally `CLIP` through a compatible LoRA loader first.
 2. Connect `width`, `height` and `batch_size` to the matching inputs on your latent node. Connect its latent output to the sampler.
 3. **Krea 2 only** — wire `preset` to the `preset` input of [Krea 2 Conditioning Control](https://github.com/huwhitememes/comfyui-krea2-conditioning) (`ConditioningKrea2Rebalance`) on the conditioning path. Selecting a preset alone has no effect. If Sampler Control already supplies the preset, leave the loader’s `preset` disconnected.
+
+## Basement H3 Loader
+
+Choose **Basement → Loaders → Basement H3 Loader** for local MiniMax H3 video. Select the H3 diffusion model, its Qwen3-VL encoder, the video VAE and the audio VAE. The encoder type is fixed to `minimax`. Each component has its own device selector. Choose `default` to let ComfyUI manage placement.
+
+1. Connect `MODEL` to the guider and scheduler, or through a separate Turbo LoRA first. Keep the step switch in the sampling path.
+2. Connect `CLIP`, `VIDEO_VAE`, `width`, `height` and `length` to **MiniMax H3 Image to Video**. Supply your prompt and optional first and last frames there.
+3. Connect `VIDEO_VAE` to **VAE Decode**, `AUDIO_VAE` to **VAE Decode Audio**, and both decoders to **Create Video**. Wire `fps` to **Create Video** for 24 fps playback.
+
+The preview shows the actual size, frame count and running time before you queue. Aspect ratio and megapixels follow ComfyUI’s Resolution Selector with both sides rounded to the nearest 32 pixels. Duration is in seconds. H3 rounds the frame count up to the next valid length (5, 22, 39, …). The defaults of 1:1, 0.4 MP and 5 seconds give **640 × 640** and **124 frames** (5.17 seconds). An externally wired control is marked as linked.
 
 ## Basement Node ID Editor
 

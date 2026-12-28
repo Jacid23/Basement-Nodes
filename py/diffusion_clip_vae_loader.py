@@ -17,6 +17,26 @@ RESOLUTIONS = {
 }
 SCALES = {"1k": 1, "2k": 2, "4k": 4}
 DIVISORS = {"none": 1, "8": 8, "16": 16}
+WEIGHT_DTYPES = ["default", "fp8_e4m3fn", "fp8_e4m3fn_fast", "fp8_e5m2"]
+
+
+def load_model_clip(diffusion_model_name, weight_dtype, diffusion_model_device,
+                    clip_name, clip_type, clip_device):
+    import nodes as core_nodes
+
+    with cuda_device_guard(diffusion_model_device):
+        (model,) = core_nodes.UNETLoader().load_unet(diffusion_model_name, weight_dtype)
+    with cuda_device_guard(clip_device):
+        (clip,) = core_nodes.CLIPLoader().load_clip(clip_name, clip_type)
+    return model, clip
+
+
+def load_vae(vae_name, vae_device):
+    import nodes as core_nodes
+
+    with cuda_device_guard(vae_device):
+        (vae,) = core_nodes.VAELoader().load_vae(vae_name)
+    return vae
 
 
 def _settings(preset, aspect_ratio, size, divisible_by, batch_size):
@@ -57,10 +77,7 @@ class BasementLoader:
         return {
             "required": {
                 "diffusion_model_name": (folder_paths.get_filename_list("diffusion_models"),),
-                "weight_dtype": (
-                    ["default", "fp8_e4m3fn", "fp8_e4m3fn_fast", "fp8_e5m2"],
-                    {"advanced": True},
-                ),
+                "weight_dtype": (WEIGHT_DTYPES, {"advanced": True}),
                 "diffusion_model_device": (devices, {"default": default_device}),
                 "clip_name": (folder_paths.get_filename_list("text_encoders"),),
                 "clip_type": (clip_types,),
@@ -87,8 +104,6 @@ class BasementLoader:
         preset=None, aspect_ratio="1:1", size="1k", divisible_by="none", batch_size=1,
         dynprompt=None,
     ):
-        import nodes as core_nodes
-
         settings = _settings(preset, aspect_ratio, size, divisible_by, batch_size)
         # Give Comfy its own cache entry for the weights, independent of the five controls.
         # The child has only the original eight inputs and takes the direct path below.
@@ -100,11 +115,6 @@ class BasementLoader:
                                 vae_name=vae_name, vae_device=vae_device)
             return {"expand": graph.finalize(), "result": (loader.out(0), loader.out(1), loader.out(2), *settings)}
 
-        with cuda_device_guard(diffusion_model_device):
-            (model,) = core_nodes.UNETLoader().load_unet(diffusion_model_name, weight_dtype)
-        with cuda_device_guard(clip_device):
-            (clip,) = core_nodes.CLIPLoader().load_clip(clip_name, clip_type)
-        with cuda_device_guard(vae_device):
-            (vae,) = core_nodes.VAELoader().load_vae(vae_name)
-
-        return model, clip, vae, *settings
+        model, clip = load_model_clip(diffusion_model_name, weight_dtype, diffusion_model_device,
+                                      clip_name, clip_type, clip_device)
+        return model, clip, load_vae(vae_name, vae_device), *settings

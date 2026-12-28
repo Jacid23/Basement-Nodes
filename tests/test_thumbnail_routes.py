@@ -28,7 +28,7 @@ class ThumbnailRouteTests(unittest.IsolatedAsyncioTestCase):
         spec = importlib.util.spec_from_file_location(package, Path(__file__).resolve().parents[1] / "__init__.py")
         self.nodes = importlib.util.module_from_spec(spec)
         modules = {package: self.nodes, "folder_paths": folders, "server": server}
-        for module in ("model_quantization", "diffusion_clip_vae_loader", "lora_loader", "live_preview",
+        for module in ("model_quantization", "diffusion_clip_vae_loader", "h3_loader", "lora_loader", "live_preview",
                        "reference", "box_references", "visual_selectors", "scene_cards", "prompt_builder",
                        "recipe_reader", "basementui_save", "basementui_compare"):
             modules[f"{package}.py.{module}"] = Mock()

@@ -21,6 +21,7 @@ import folder_paths
 from .py.model_quantization import model_quantization
 
 from .py.diffusion_clip_vae_loader import BasementLoader
+from .py.h3_loader import BasementH3Loader
 from .py.lora_loader import BasementLoraLoader, BasementLoraDealer
 from .py.live_preview import BasementLivePreview
 from .py.reference import BasementReference
@@ -37,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 NODE_CLASS_MAPPINGS = {
     "BasementLoader": BasementLoader,
+    "BasementH3Loader": BasementH3Loader,
     "BasementLoraLoader": BasementLoraLoader,
     "BasementLoraDealer": BasementLoraDealer,
     "BasementLivePreview": BasementLivePreview,
@@ -55,6 +57,7 @@ NODE_CLASS_MAPPINGS = {
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "BasementLoader": "Basement Loader",
+    "BasementH3Loader": "Basement H3 Loader",
     "BasementLoraLoader": "Basement LoRA Loader",
     "BasementLoraDealer": "Basement Lora Dealer",
     "BasementLivePreview": "Basement Live Preview",
